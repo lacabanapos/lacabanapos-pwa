@@ -31,6 +31,7 @@ export default function Kitchen() {
   const [newItemIds, setNewItemIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const updatingOrderIdRef = useRef<string | null>(null);
   const knownOrdersRef = useRef<Set<string>>(new Set());
   const knownItemIdsRef = useRef<Map<string, Set<string>>>(new Map());
   const orderBaselineInitializedRef = useRef(false);
@@ -160,7 +161,10 @@ export default function Kitchen() {
   }
 
   async function changeStatus(id: string, status: string) {
-    if (updatingOrderId) return;
+    // State updates render asynchronously. A ref closes the small window in
+    // which two quick taps could submit the same transition twice.
+    if (updatingOrderIdRef.current) return;
+    updatingOrderIdRef.current = id;
     setUpdatingOrderId(id);
     try {
       const { error } = await supabase.rpc('pos_update_order_status', {
@@ -177,8 +181,10 @@ export default function Kitchen() {
       }
       loadOrders();
     } catch (err: any) {
-      alert('Error: ' + err.message);
+      await loadOrders();
+      alert('No se pudo actualizar el pedido: ' + (err.message || 'Intenta de nuevo.'));
     } finally {
+      updatingOrderIdRef.current = null;
       setUpdatingOrderId(null);
     }
   }
