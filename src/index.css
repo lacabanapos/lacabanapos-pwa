@@ -485,3 +485,10 @@ input[aria-invalid="true"] { border-color: var(--red-text) !important; }
 .branch-row .branch-row-actions .branch-inspect:first-child{background:var(--gold);color:var(--ink-on-gold);border-color:var(--gold)}
 .branch-row .branch-row-actions button{background:var(--surface3);color:var(--text);border:1px solid var(--border-strong);line-height:1.15}
 .branch-kicker{letter-spacing:0;font-size:14px;font-weight:600}
+
+.branch-hidden{margin-top:14px;border-top:1px solid var(--border);padding-top:6px}
+.branch-hidden summary{display:flex;align-items:center;gap:8px;min-height:48px;cursor:pointer;color:var(--text2);font-weight:700;font-size:14px;list-style:none}
+.branch-hidden summary::-webkit-details-marker{display:none}
+.branch-hidden summary::after{content:'Ver';margin-left:auto;color:var(--gold)}
+.branch-hidden[open] summary::after{content:'Cerrar'}
+.branch-hidden p{margin:0 0 12px;color:var(--text2);font-size:13px}

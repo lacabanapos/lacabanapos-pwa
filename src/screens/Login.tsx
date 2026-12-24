@@ -44,9 +44,11 @@ export default function Login() {
         .order('name');
       if (error) throw error;
       setLocations(data || []);
-      if (locationId && !locationName) {
+      if (locationId) {
         const linked = (data || []).find((item) => item.id === locationId);
-        if (linked) void setLocation(linked.id, linked.name); else setStep('location');
+        // El dueño pudo ocultar el local que este celular tenía guardado.
+        if (!linked) setStep('location');
+        else if (!locationName) void setLocation(linked.id, linked.name);
       }
     } catch (err) {
       console.error('Error loading locations:', err);

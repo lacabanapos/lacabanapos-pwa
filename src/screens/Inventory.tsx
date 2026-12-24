@@ -61,7 +61,7 @@ export default function Inventory() {
     if (locationId) void load().catch(e => setError(e?.message || 'No se pudo cargar el inventario.'));
     else if (user.role === 'OWNER') {
       void supabase.rpc('pos_owner_list_business_locations_global', { p_token: getOperatorToken() })
-        .then(({ data: rows, error: rpcError }) => rpcError ? setError(rpcError.message) : setBranches(rows || []));
+        .then(({ data: rows, error: rpcError }) => rpcError ? setError(rpcError.message) : setBranches((rows || []).filter((row: any) => row.active && !row.hidden)));
     }
   }, [user, locationId, load, navigate]);
 

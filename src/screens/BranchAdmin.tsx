@@ -1,11 +1,12 @@
 import { weakPassword } from '../lib/weakPassword';
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Clock3, Copy, KeyRound, Plus, RefreshCw, Store, Users, X } from 'lucide-react';
+import { Check, Clock3, Copy, Eye, EyeOff, KeyRound, Plus, RefreshCw, Store, Users, X } from 'lucide-react';
 import { useAuth, getOperatorToken } from '../lib/auth';
 import { supabase } from '../lib/supabase';
+import { confirmAction } from '../components/Feedback';
 import { useNavigate } from 'react-router-dom';
 
-type Branch = { location_id: string; location_name: string; active: boolean; created_at: string };
+type Branch = { location_id: string; location_name: string; active: boolean; created_at: string; hidden?: boolean };
 type TerminalRequest = { request_id: string; device_name: string; location_id: string; location_name: string; requested_at: string };
 type BranchUser = { user_id: string; username: string; display_name: string; user_role: string; active: boolean };
 
@@ -107,6 +108,26 @@ export default function BranchAdmin() {
     finally { setBusy(null); }
   }
 
+  async function setHidden(branch: Branch, hidden: boolean) {
+    if (hidden && !await confirmAction({
+      title: `¿Ocultar “${branch.location_name}”?`,
+      message: 'Ya no saldrá en la lista de locales al entrar. No se borra nada y puedes volver a mostrarlo desde aquí cuando quieras.',
+      confirmText: 'Ocultar local',
+    })) return;
+    setBusy(`hide:${branch.location_id}`); setError(''); setNotice('');
+    try {
+      const { error: rpcError } = await supabase.rpc('pos_owner_set_location_hidden_global', {
+        p_token: getOperatorToken(), p_target_location_id: branch.location_id, p_hidden: hidden,
+      });
+      if (rpcError) throw rpcError;
+      if (hidden && expandedBranch === branch.location_id) setExpandedBranch(null);
+      if (hidden && pairing?.locationId === branch.location_id) setPairing(null);
+      setNotice(hidden ? `“${branch.location_name}” quedó oculto. Está abajo, en “Locales ocultos”.` : `“${branch.location_name}” ya aparece otra vez en la lista.`);
+      await load();
+    } catch (e: any) { setError(e?.message || 'No se pudo cambiar el local.'); }
+    finally { setBusy(null); }
+  }
+
   async function decide(request: TerminalRequest, approve: boolean) {
     setBusy(request.request_id); setError(''); setNotice('');
     try {
@@ -179,9 +200,12 @@ export default function BranchAdmin() {
     finally { setBusy(null); }
   }
 
+  const visible = branches.filter(b => b.active && !b.hidden);
+  const hiddenBranches = branches.filter(b => !b.active || b.hidden);
+
   return <main className="branch-admin">
     <header className="branch-admin-head">
-      <div className="branch-admin-title"><div className="branch-kicker">{locationName || 'La Cabaña'}</div><h1>Mis locales</h1><p>Entra a un local para ver sus ventas, cocina e inventario.</p><div className="branch-head-meta"><span><Store size={15}/>{branches.length} {branches.length === 1 ? 'sucursal' : 'sucursales'}</span><span><Clock3 size={15}/>{requests.length} solicitudes pendientes</span></div></div>
+      <div className="branch-admin-title"><div className="branch-kicker">{locationName || 'La Cabaña'}</div><h1>Mis locales</h1><p>Entra a un local para ver sus ventas, cocina e inventario.</p><div className="branch-head-meta"><span><Store size={15}/>{visible.length} {visible.length === 1 ? 'sucursal' : 'sucursales'}</span><span><Clock3 size={15}/>{requests.length} solicitudes pendientes</span></div></div>
       <button className="branch-logout" onClick={() => { logout(); window.location.assign('/login'); }}>Salir</button>
     </header>
 
@@ -190,11 +214,15 @@ export default function BranchAdmin() {
 
     <section className="branch-section">
       <div className="branch-section-title"><span className="branch-icon"><Store size={19}/></span><div><h2>Locales</h2><p>Ventas, inventario, usuarios y código para conectar una caja.</p></div></div>
-      {loading ? <div className="branch-empty">Cargando sucursales…</div> : branches.length === 0 ? <div className="branch-empty branch-no-branches"><span className="branch-icon"><Store size={21}/></span><div><b>Aún no hay sucursales</b><p>Crea aquí la primera. No necesitas una sucursal inicial para administrar el negocio.</p></div></div> : <div className="branch-list">{branches.map(branch => <article className="branch-row branch-row-expanded" key={branch.location_id}><div><b>{branch.location_name}</b><span>{branch.active ? 'Activa' : 'Inactiva'}</span></div><div className="branch-row-actions"><button className="branch-inspect" disabled={!!busy || !branch.active} onClick={() => void openBranch(branch)}>{busy === `open:${branch.location_id}` ? 'Abriendo…' : 'Ver ventas'}</button><button className="branch-inspect" disabled={!!busy || !branch.active} onClick={() => void openBranchInventory(branch)}>{busy === `inventory:${branch.location_id}` ? 'Abriendo…' : 'Inventario'}</button><button disabled={!!busy || !branch.active} onClick={() => void makeCode(branch)}>{busy === `code:${branch.location_id}` ? 'Generando…' : 'Código para POS'}</button><button className="branch-access-toggle" disabled={!!busy || !branch.active} onClick={() => expandedBranch === branch.location_id ? setExpandedBranch(null) : void loadBranchUsers(branch)}><Users size={16}/> Accesos</button></div>
+      {loading ? <div className="branch-empty">Cargando sucursales…</div> : visible.length === 0 ? <div className="branch-empty branch-no-branches"><span className="branch-icon"><Store size={21}/></span><div><b>Aún no hay sucursales</b><p>Crea aquí la primera. No necesitas una sucursal inicial para administrar el negocio.</p></div></div> : <div className="branch-list">{visible.map(branch => <article className="branch-row branch-row-expanded" key={branch.location_id}><div><b>{branch.location_name}</b><span>{branch.active ? 'Activa' : 'Inactiva'}</span></div><div className="branch-row-actions"><button className="branch-inspect" disabled={!!busy || !branch.active} onClick={() => void openBranch(branch)}>{busy === `open:${branch.location_id}` ? 'Abriendo…' : 'Ver ventas'}</button><button className="branch-inspect" disabled={!!busy || !branch.active} onClick={() => void openBranchInventory(branch)}>{busy === `inventory:${branch.location_id}` ? 'Abriendo…' : 'Inventario'}</button><button disabled={!!busy || !branch.active} onClick={() => void makeCode(branch)}>{busy === `code:${branch.location_id}` ? 'Generando…' : 'Código para POS'}</button><button className="branch-access-toggle" disabled={!!busy || !branch.active} onClick={() => expandedBranch === branch.location_id ? setExpandedBranch(null) : void loadBranchUsers(branch)}><Users size={16}/> Accesos</button><button className="branch-access-toggle" disabled={!!busy} onClick={() => void setHidden(branch, true)}><EyeOff size={16}/> {busy === `hide:${branch.location_id}` ? 'Ocultando…' : 'Ocultar'}</button></div>
         {expandedBranch === branch.location_id && <div className="branch-users-panel"><div className="branch-users-head"><div><b>Usuarios de {branch.location_name}</b><span>Las claves existentes no se muestran. Solo dueño o administrador puede restablecerlas.</span></div><button onClick={() => void prepareBranchUsers(branch)} disabled={!!busy || adminPin.length < 4 || cashierPin.length < 4} title="Escribe primero las claves iniciales en “Crear sucursal”"><KeyRound size={15}/>{busy === `prepare:${branch.location_id}` ? 'Preparando…' : 'Crear admin/caja si faltan'}</button></div>
           {(branchUsers[branch.location_id] || []).length === 0 ? <p className="branch-users-empty">No hay usuarios configurados todavía.</p> : <div className="branch-users-list">{branchUsers[branch.location_id].map(account => <div className="branch-user-row" key={account.user_id}><div><b>{account.username}</b><span>{account.display_name} · {account.user_role} · {account.active ? 'Activo' : 'Inactivo'}</span></div>{resetUser === account.user_id ? <div className="branch-reset-form"><input value={resetPin} type="password" inputMode="numeric" minLength={4} placeholder="Nueva clave (4+ caracteres)" onChange={e => setResetPin(e.target.value)} /><button disabled={!!busy || resetPin.length < 4} onClick={() => void resetBranchUser(branch, account)}>{busy === `reset:${account.user_id}` ? 'Guardando…' : 'Guardar'}</button><button className="branch-cancel-reset" onClick={() => { setResetUser(null); setResetPin(''); }}>Cancelar</button></div> : <button className="branch-reset-button" disabled={!!busy || !account.active} onClick={() => { setResetUser(account.user_id); setResetPin(''); }}>Restablecer clave</button>}</div>)}</div>}
         </div>}
       </article>)}</div>}
+      {hiddenBranches.length > 0 && <details className="branch-hidden"><summary><EyeOff size={16}/> Locales ocultos ({hiddenBranches.length})</summary>
+        <p>No salen en la lista al entrar. Sus datos siguen guardados.</p>
+        <div className="branch-list">{hiddenBranches.map(branch => <article className="branch-row" key={branch.location_id}><div><b>{branch.location_name}</b><span>{branch.active ? 'Oculto' : 'Desactivado'}</span></div>{branch.active && <div className="branch-row-actions"><button className="branch-access-toggle" disabled={!!busy} onClick={() => void setHidden(branch, false)}><Eye size={16}/> {busy === `hide:${branch.location_id}` ? 'Mostrando…' : 'Mostrar'}</button></div>}</article>)}</div>
+      </details>}
     </section>
 
     <section className="branch-section">
