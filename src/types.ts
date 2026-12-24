@@ -55,6 +55,8 @@ export interface Order {
   source: 'POS' | 'MOBILE';
   waiter_id: string;
   waiter_name?: string;
+  /** Avisos para cocina de lo que se editó después de enviar. */
+  kitchen_changes?: string[] | null;
   total?: number;
   items?: OrderItem[];
 }

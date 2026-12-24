@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { confirmAction, notify } from '../components/Feedback';
 import { useAuth } from '../lib/auth';
 import { callCloud, getOperatorToken } from '../lib/cloud';
 import { AdminNav, OfflineBanner, TopBar } from '../components/Shell';
@@ -7,7 +8,7 @@ import { AdminNav, OfflineBanner, TopBar } from '../components/Shell';
 type Report = {
   tickets: number; gross_cents: number; cash_cents: number; transfer_cents: number;
   refund_cents: number; refund_count: number; expense_cents: number; meal_cents: number; extra_cents: number;
-  cancelled_count: number; cancelled?: { at: string; customer_name: string; total_cents: number; delivered: boolean; reason: string | null; by: string | null }[]; pending: { count: number; total_cents: number };
+  cancelled_count: number; cancelled?: { id: string; removed_at: string | null; removed_by: string | null; at: string; customer_name: string; total_cents: number; delivered: boolean; reason: string | null; by: string | null }[]; pending: { count: number; total_cents: number };
   days: { date: string; tickets: number; total_cents: number }[];
   hours: { hour: number; tickets: number; total_cents: number }[];
   products: { name: string; quantity: number; total_cents: number }[];
@@ -106,7 +107,28 @@ export default function Sales() {
     finally { setLoadingMore(false); }
   };
 
+  const [removing, setRemoving] = useState<string | null>(null);
+  const setRemoved = async (row: { id: string; customer_name: string }, removed: boolean) => {
+    if (removed && !await confirmAction({ title: `¿Eliminar el anulado de ${row.customer_name}?`, message: 'Sale de esta lista y queda guardado en “Eliminados”.', confirmText: 'Eliminar' })) return;
+    setRemoving(row.id);
+    try {
+      await callCloud('pos_set_cancelled_order_removed', { p_token: getOperatorToken(), p_order_id: row.id, p_removed: removed });
+      notify(removed ? 'Eliminado. Quedó en “Eliminados”.' : 'Volvió a la lista de anulados.');
+      await load(true);
+    } catch (cause: any) { notify(cause?.message || 'No se pudo cambiar.', 'error'); }
+    finally { setRemoving(null); }
+  };
+
   const singleDay = from === to;
+  const cancelledRows = (report?.cancelled || []).filter(row => !row.removed_at);
+  const removedRows = (report?.cancelled || []).filter(row => row.removed_at);
+  const cancelledItem = (row: NonNullable<Report['cancelled']>[number]) => <li key={row.id} className="cancelled-row">
+    <div className="cancelled-main">
+      <div><b>{row.customer_name}</b><span>{money(row.total_cents)}</span></div>
+      <small>{singleDay ? '' : `${dayLabel(new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(row.at)), { day: 'numeric', month: 'short' })}, `}{time(row.at)}{row.by ? ` · ${row.by}` : ''}{row.delivered ? ' · ya estaba servido' : ''}{row.reason ? ` · ${row.reason}` : ''}{row.removed_at ? ` · eliminado por ${row.removed_by || 'administración'}` : ''}</small>
+    </div>
+    <button className="icon-btn" disabled={removing === row.id} onClick={() => void setRemoved(row, !row.removed_at)} aria-label={row.removed_at ? `Devolver a anulados el pedido de ${row.customer_name}` : `Eliminar de la lista el pedido de ${row.customer_name}`}>{row.removed_at ? <RotateCcw size={19} /> : <Trash2 size={19} />}</button>
+  </li>;
   const bars = useMemo(() => {
     if (!report) return [];
     if (singleDay) {
@@ -178,9 +200,8 @@ export default function Sales() {
 
         {view === 'cancelled' && <section>
           {(report.cancelled || []).some(row => row.delivered) && <p className="notice">{money((report.cancelled || []).filter(row => row.delivered).reduce((sum, row) => sum + Number(row.total_cents), 0))} son de pedidos que ya habían salido de cocina. Si el cliente pagó, ese dinero sobra en la caja.</p>}
-          {!report.cancelled?.length ? <div className="empty">No se anuló ningún pedido en este periodo.</div> : <ol className="rank-list">{report.cancelled.map(row => <li key={row.at + row.customer_name}>
-            <div><b>{row.customer_name}</b><span>{money(row.total_cents)}</span></div>
-            <small>{singleDay ? '' : `${dayLabel(new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(row.at)), { day: 'numeric', month: 'short' })}, `}{time(row.at)}{row.by ? ` · ${row.by}` : ''}{row.delivered ? ' · ya estaba servido' : ''}{row.reason ? ` · ${row.reason}` : ''}</small></li>)}</ol>}
+          {!cancelledRows.length ? <div className="empty">{removedRows.length ? 'No quedan anulados en la lista.' : 'No se anuló ningún pedido en este periodo.'}</div> : <ol className="rank-list">{cancelledRows.map(cancelledItem)}</ol>}
+          {removedRows.length > 0 && <details className="removed-list"><summary>Eliminados ({removedRows.length})</summary><ol className="rank-list">{removedRows.map(cancelledItem)}</ol></details>}
         </section>}
 
         {view === 'tickets' && <section>

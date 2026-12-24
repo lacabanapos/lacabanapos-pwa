@@ -37,6 +37,7 @@ export default function Kitchen() {
   const updatingOrderIdRef = useRef<string | null>(null);
   const knownOrdersRef = useRef<Set<string>>(new Set());
   const knownItemIdsRef = useRef<Map<string, Set<string>>>(new Map());
+  const knownChangesRef = useRef<Map<string, number>>(new Map());
   const orderBaselineInitializedRef = useRef(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -113,12 +114,15 @@ export default function Kitchen() {
     const updatedOrderIds = new Set<string>();
     const currentItemIds = new Map<string, Set<string>>();
     let hasNewOrder = false;
+    let hasEdits = false;
     for (const order of newOrders) {
       if (order.status === 'RECEIVED' && !knownOrdersRef.current.has(order.id)) {
         if (orderBaselineInitializedRef.current) {
           hasNewOrder = true;
         }
       }
+      const edits = order.kitchen_changes?.length || 0;
+      if (edits > (knownChangesRef.current.get(order.id) || 0)) { hasEdits = true; updatedOrderIds.add(order.id); }
       const itemIds = new Set((order.items || []).map((item) => item.id));
       const previousItemIds = knownItemIdsRef.current.get(order.id);
       if (orderBaselineInitializedRef.current && previousItemIds) {
@@ -132,8 +136,9 @@ export default function Kitchen() {
       currentItemIds.set(order.id, itemIds);
     }
     knownOrdersRef.current = new Set(newOrders.map((o) => o.id));
+    knownChangesRef.current = new Map(newOrders.map((o) => [o.id, o.kitchen_changes?.length || 0]));
     knownItemIdsRef.current = currentItemIds;
-    if (orderBaselineInitializedRef.current && (hasNewOrder || addedItemIds.size > 0)) {
+    if (orderBaselineInitializedRef.current && (hasNewOrder || hasEdits || addedItemIds.size > 0)) {
       playNotification();
       if (navigator.vibrate) navigator.vibrate([120, 70, 120]);
     }
@@ -245,6 +250,7 @@ export default function Kitchen() {
         ) : (
           filtered.map((order) => (
             <div key={order.id} className={`order-card kitchen-ticket status-${order.status}`}>
+              {Boolean(order.kitchen_changes?.length) && <div className="kitchen-added-alert" role="status" aria-live="assertive"><TriangleAlert size={24} aria-hidden="true" /><div><strong>Cambiaron el pedido</strong>{order.kitchen_changes!.map((change, index) => <small key={index}>{change}</small>)}</div></div>}
               {recentlyUpdatedOrderIds.has(order.id) && <div className="kitchen-added-alert" role="status" aria-live="assertive"><TriangleAlert size={24} aria-hidden="true" /><div><strong>Agregaron productos</strong><small>Prepara solo las líneas marcadas como nuevas.</small></div></div>}
               <button className="order-header" aria-expanded={expandedIds.has(order.id)} onClick={() => setExpandedIds((current) => {
                 const next = new Set(current);

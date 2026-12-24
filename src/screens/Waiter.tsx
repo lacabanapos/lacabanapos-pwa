@@ -3,10 +3,11 @@ import { useAuth } from '../lib/auth';
 import { callCloud } from '../lib/cloud';
 import { confirmAction, notify } from '../components/Feedback';
 import { OfflineBanner, TopBar } from '../components/Shell';
+import EditOrder from '../components/EditOrder';
 import { getOperatorToken } from '../lib/auth';
 import { Product, Order, CartItem, Category } from '../types';
 import { useNavigate } from 'react-router-dom';
-import { BellRing, Flame, History, Minus, Plus, ReceiptText, Search, Trash2, UtensilsCrossed, X } from 'lucide-react';
+import { BellRing, Flame, History, Minus, Pencil, Plus, ReceiptText, Search, Trash2, UtensilsCrossed, X } from 'lucide-react';
 
 const money = (cents: number) => `$${(Number(cents || 0) / 100).toFixed(2)}`;
 /** La nota viaja con el producto: la ven cocina y la comanda del asador. */
@@ -51,6 +52,7 @@ export default function Waiter() {
   const [servingOrderId, setServingOrderId] = useState<string | null>(null);
   const [orderOperationId, setOrderOperationId] = useState<string>(() => draft?.orderOperationId || crypto.randomUUID());
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [orderToEdit, setOrderToEdit] = useState<Order | null>(null);
   const [additionOperationId, setAdditionOperationId] = useState(() => crypto.randomUUID());
   const audioCtxRef = useRef<AudioContext | null>(null);
   const knownReadyRef = useRef<Record<string, string>>({});
@@ -437,7 +439,8 @@ export default function Waiter() {
                     </ul>
                     <div className="card-actions">
                       {o.status === 'READY' && <button className="ui-btn success wide" disabled={servingOrderId === o.id} onClick={() => void markOrderServed(o.id)}>{servingOrderId === o.id ? 'Actualizando…' : 'Marcar servido'}</button>}
-                      <button className="ui-btn outline" onClick={() => startAddingToOrder(o)}><Plus size={17} /> Agregar productos</button>
+                      <button className="ui-btn outline" onClick={() => startAddingToOrder(o)}><Plus size={17} /> Agregar</button>
+                      <button className="ui-btn outline" onClick={() => setOrderToEdit(o)}><Pencil size={16} /> Editar</button>
                       {(o.status === 'RECEIVED' || o.status === 'PREPARING') && <button className="ui-btn quiet-danger" onClick={() => cancelOrder(o.id)}>Anular</button>}
                     </div>
                   </article>
@@ -468,6 +471,8 @@ export default function Waiter() {
           </div>
         </div>
       )}
+
+      {orderToEdit && <EditOrder order={orderToEdit} products={products} onClose={() => setOrderToEdit(null)} onSaved={() => { setOrderToEdit(null); void loadActiveOrders(); }} />}
 
       {cartOpen && (
         <div className="overlay open" onClick={(e) => { if (e.target === e.currentTarget) setCartOpen(false); }}>
