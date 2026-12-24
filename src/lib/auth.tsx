@@ -1,13 +1,9 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { User, LocationUser } from '../types';
 import { supabase } from './supabase';
+import { getOperatorToken, onSessionExpired, OWNER_SESSION_KEY, PWA_TOKEN_KEY, touchSession } from './cloud';
 
-const PWA_TOKEN_KEY = 'pwa_operator_token_v1';
-const OWNER_SESSION_KEY = 'pwa_owner_session_v1';
-
-export function getOperatorToken() {
-  return localStorage.getItem(PWA_TOKEN_KEY);
-}
+export { getOperatorToken } from './cloud';
 
 interface AuthContextType {
   user: User | null;
@@ -21,6 +17,7 @@ interface AuthContextType {
   enterBranch: (targetLocationId: string) => Promise<void>;
   returnToBranches: () => void;
   logout: () => void;
+  sessionNotice: string;
   setLocation: (locationId: string, locationName: string) => Promise<void>;
   isAdmin: boolean;
   isCocina: boolean;
@@ -38,6 +35,7 @@ const AuthContext = createContext<AuthContextType>({
   enterBranch: async () => {},
   returnToBranches: () => {},
   logout: () => {},
+  sessionNotice: '',
   setLocation: async () => {},
   isAdmin: false,
   isCocina: false,
@@ -54,8 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [locationUsers, setLocationUsers] = useState<LocationUser[]>([]);
   const [ownerInspection, setOwnerInspection] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState('');
 
   useEffect(() => {
+    // El QR del POS trae la sucursal: abre directo la lista de personal de ese local.
+    const linkedLocation = new URLSearchParams(window.location.search).get('loc');
+    const hasSession = localStorage.getItem('pwa_user') && getOperatorToken();
+    if (linkedLocation && !hasSession && window.location.pathname !== '/asistencia' && linkedLocation !== localStorage.getItem('pwa_location_id')) {
+      localStorage.setItem('pwa_location_id', linkedLocation);
+      localStorage.removeItem('pwa_location_name');
+    }
     // Restore session from localStorage
     const savedUser = localStorage.getItem('pwa_user');
     const savedLoc = localStorage.getItem('pwa_location_id');
@@ -76,6 +82,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem('pwa_location_id');
         localStorage.removeItem('pwa_location_name');
       }
+    } else if (savedLoc && window.location.pathname !== '/asistencia') {
+      // Sin sesión, pero el celular ya sabe en qué sucursal trabaja.
+      setLocationId(savedLoc);
+      setLocationName(savedLocName);
     }
     setLoading(false);
   }, []);
@@ -89,9 +99,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLocationUsers(data || []);
     } catch (err) {
       console.error('Error loading location users:', err);
-      setLocationUsers([]);
+      // Un corte breve no debe vaciar la lista de personal en la pantalla de ingreso.
     }
   }
+
+  // Mantiene viva la sesión mientras la pantalla está en uso; si venció,
+  // avisa y pide la clave en lugar de dejar pedidos viejos congelados.
+  useEffect(() => {
+    if (!user) return;
+    const keepAlive = async () => {
+      const ownerToken = JSON.parse(localStorage.getItem(OWNER_SESSION_KEY) || 'null')?.token;
+      if (ownerToken) void touchSession(ownerToken);
+      await touchSession();
+    };
+    void keepAlive();
+    const timer = window.setInterval(() => void keepAlive(), 20 * 60 * 1000);
+    const stop = onSessionExpired(() => {
+      const wasOwner = user.role === 'OWNER' || Boolean(localStorage.getItem(OWNER_SESSION_KEY));
+      logout(wasOwner);
+      setSessionNotice('Tu sesión venció por seguridad. Ingresa de nuevo para continuar.');
+    });
+    return () => { window.clearInterval(timer); stop(); };
+  }, [user]);
 
   // The selector stays current while the phone is waiting at login. Staff
   // changes made on the desktop therefore do not require clearing browser
@@ -122,7 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     if (error) throw error;
-    if (!data || data.length === 0) throw new Error('Credenciales incorrectas');
+    if (!data || data.length === 0) throw new Error('Clave incorrecta.');
 
     const u = data[0];
     if (!u?.session_token || !u?.user_id) throw new Error('No se pudo crear la sesión cloud. Intenta nuevamente.');
@@ -133,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: u.user_role as User['role'],
     };
 
+    setSessionNotice('');
     setUser(newUser);
     setLocationName(u.location_name);
     localStorage.setItem(PWA_TOKEN_KEY, u.session_token);
@@ -150,7 +180,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
     const session = Array.isArray(data) ? data[0] : data;
     if (!session?.session_token || !session?.user_id) {
-      throw new Error('No se pudo iniciar la sesión global.');
+      throw new Error('Usuario o contraseña incorrectos.');
     }
 
     const owner: User = {
@@ -159,6 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       display_name: session.display_name || 'Propietario',
       role: 'OWNER',
     };
+    setSessionNotice('');
     setUser(owner);
     setOwnerInspection(false);
     setLocationId(session.location_id || null);
@@ -215,15 +246,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  function logout() {
+  function logout(forgetLocation: unknown = false) {
+    const leavingBusiness = forgetLocation === true || user?.role === 'OWNER' || ownerInspection;
     setUser(null);
     setOwnerInspection(false);
-    setLocationId(null);
-    setLocationName(null);
-    setLocationUsers([]);
     localStorage.removeItem('pwa_user');
-    localStorage.removeItem('pwa_location_id');
-    localStorage.removeItem('pwa_location_name');
+    // El celular del personal conserva su sucursal para no elegirla cada turno.
+    if (leavingBusiness) {
+      setLocationId(null);
+      setLocationName(null);
+      setLocationUsers([]);
+      localStorage.removeItem('pwa_location_id');
+      localStorage.removeItem('pwa_location_name');
+    }
     localStorage.removeItem(PWA_TOKEN_KEY);
     localStorage.removeItem(OWNER_SESSION_KEY);
     void supabase.auth.signOut();
@@ -235,7 +270,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       user, locationId, locationName, locationUsers, ownerInspection,
-      loading, login, loginSuperadmin, enterBranch, returnToBranches, logout, setLocation, isAdmin, isCocina,
+      loading, login, loginSuperadmin, enterBranch, returnToBranches, logout, sessionNotice, setLocation, isAdmin, isCocina,
     }}>
       {children}
     </AuthContext.Provider>

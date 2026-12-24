@@ -1,0 +1,242 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, RefreshCw, Search } from 'lucide-react';
+import { useAuth } from '../lib/auth';
+import { callCloud, getOperatorToken } from '../lib/cloud';
+import { AdminNav, OfflineBanner, TopBar } from '../components/Shell';
+
+type Report = {
+  tickets: number; gross_cents: number; cash_cents: number; transfer_cents: number;
+  refund_cents: number; refund_count: number; expense_cents: number; meal_cents: number; extra_cents: number;
+  cancelled_count: number; cancelled?: { at: string; customer_name: string; total_cents: number; delivered: boolean; reason: string | null; by: string | null }[]; pending: { count: number; total_cents: number };
+  days: { date: string; tickets: number; total_cents: number }[];
+  hours: { hour: number; tickets: number; total_cents: number }[];
+  products: { name: string; quantity: number; total_cents: number }[];
+  waiters: { name: string; orders: number; total_cents: number }[];
+  open_session: null | { opened_at: string; opened_by: string; shift: string; expected_cash_cents: number };
+};
+type TicketRow = {
+  id: string; code: string; payment_method: string; total_cents: number; paid_at: string; customer_name: string;
+  waiter_name: string; cashier: string; refund_reason: string | null;
+  items: { name: string; quantity: number; total_cents: number; notes?: string }[];
+};
+type TicketPage = { total: number; total_cents: number; rows: TicketRow[] };
+type RangeKey = 'today' | 'yesterday' | 'week' | 'month' | 'custom';
+
+const ZONE = 'America/Guayaquil';
+const PAGE = 40;
+const money = (cents: number) => `$${(Number(cents || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date());
+const shift = (date: string, days: number) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+const dayLabel = (date: string, options: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString('es-EC', { timeZone: 'UTC', ...options });
+const time = (iso: string) => new Date(iso).toLocaleTimeString('es-EC', { timeZone: ZONE, hour: '2-digit', minute: '2-digit' });
+const hourLabel = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? 'a. m.' : 'p. m.'}`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const methodName = (method: string) => method === 'CASH' ? 'Efectivo' : method === 'TRANSFER' ? 'Transferencia' : 'Otro';
+
+export default function Sales() {
+  const { locationId, locationName } = useAuth();
+  const [rangeKey, setRangeKey] = useState<RangeKey>('today');
+  const [customFrom, setCustomFrom] = useState(shift(today(), -6));
+  const [customTo, setCustomTo] = useState(today());
+  const [report, setReport] = useState<Report | null>(null);
+  const [page, setPage] = useState<TicketPage | null>(null);
+  const [view, setView] = useState<'tickets' | 'products' | 'waiters' | 'cancelled'>('tickets');
+  const [method, setMethod] = useState<'ALL' | 'CASH' | 'TRANSFER'>('ALL');
+  const [searchText, setSearchText] = useState('');
+  const [search, setSearch] = useState('');
+  const [openTicket, setOpenTicket] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState('');
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const requestRef = useRef(0);
+
+  const day = today();
+  const { from, to } = useMemo(() => {
+    if (rangeKey === 'yesterday') return { from: shift(day, -1), to: shift(day, -1) };
+    if (rangeKey === 'week') return { from: shift(day, -6), to: day };
+    if (rangeKey === 'month') return { from: `${day.slice(0, 8)}01`, to: day };
+    if (rangeKey === 'custom') return customFrom <= customTo ? { from: customFrom, to: customTo } : { from: customTo, to: customFrom };
+    return { from: day, to: day };
+  }, [rangeKey, customFrom, customTo, day]);
+
+  useEffect(() => { const timer = window.setTimeout(() => setSearch(searchText.trim()), 350); return () => window.clearTimeout(timer); }, [searchText]);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!locationId) return;
+    const request = ++requestRef.current;
+    if (!quiet) setLoading(true);
+    const base = { p_token: getOperatorToken(), p_location_id: locationId, p_from: from, p_to: to };
+    try {
+      const [nextReport, nextPage] = await Promise.all([
+        callCloud<Report>('pos_sales_report', base),
+        callCloud<TicketPage>('pos_sales_tickets', { ...base, p_search: search, p_method: method, p_offset: 0, p_limit: PAGE }),
+      ]);
+      if (request !== requestRef.current) return;
+      setReport(nextReport);
+      // La actualización automática no debe cerrar lo que ya se cargó más abajo.
+      setPage(current => quiet && current && current.rows.length > PAGE
+        ? { ...nextPage, rows: [...nextPage.rows, ...current.rows.filter(row => !nextPage.rows.some(fresh => fresh.id === row.id))] }
+        : nextPage);
+      setUpdatedAt(new Date()); setError('');
+    } catch (cause: any) {
+      if (request === requestRef.current) setError(cause?.message || 'No se pudieron cargar las ventas.');
+    } finally { if (request === requestRef.current) setLoading(false); }
+  }, [locationId, from, to, search, method]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (to !== day) return;
+    const refresh = () => { if (document.visibilityState === 'visible') void load(true); };
+    const timer = window.setInterval(refresh, 30000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [load, to, day]);
+
+  const loadMore = async () => {
+    if (!page || !locationId) return;
+    setLoadingMore(true);
+    try {
+      const next = await callCloud<TicketPage>('pos_sales_tickets', {
+        p_token: getOperatorToken(), p_location_id: locationId, p_from: from, p_to: to,
+        p_search: search, p_method: method, p_offset: page.rows.length, p_limit: PAGE,
+      });
+      setPage({ ...next, rows: [...page.rows, ...next.rows.filter(row => !page.rows.some(old => old.id === row.id))] });
+    } catch (cause: any) { setError(cause?.message || 'No se pudieron cargar más ventas.'); }
+    finally { setLoadingMore(false); }
+  };
+
+  const singleDay = from === to;
+  const bars = useMemo(() => {
+    if (!report) return [];
+    if (singleDay) {
+      if (!report.hours.length) return [];
+      const first = Math.min(...report.hours.map(h => h.hour)), last = Math.max(...report.hours.map(h => h.hour));
+      return Array.from({ length: last - first + 1 }, (_, i) => {
+        const hour = first + i, row = report.hours.find(h => h.hour === hour);
+        return { key: String(hour), short: `${hour % 12 || 12}${hour < 12 ? 'a' : 'p'}`, label: `${hourLabel(hour)} a ${hourLabel(hour + 1)}`, total: Number(row?.total_cents || 0), tickets: Number(row?.tickets || 0) };
+      });
+    }
+    const list = [];
+    for (let date = from; date <= to; date = shift(date, 1)) {
+      const row = report.days.find(d => d.date === date);
+      list.push({ key: date, short: String(Number(date.slice(8))), label: dayLabel(date, { weekday: 'long', day: 'numeric', month: 'long' }), total: Number(row?.total_cents || 0), tickets: Number(row?.tickets || 0) });
+    }
+    return list;
+  }, [report, singleDay, from, to]);
+
+  const rangeTitle = singleDay
+    ? dayLabel(from, { weekday: 'long', day: 'numeric', month: 'long' })
+    : `${dayLabel(from, { day: 'numeric', month: 'short' })} al ${dayLabel(to, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  const otherIncome = Number(report?.meal_cents || 0) + Number(report?.extra_cents || 0);
+
+  return <div className="app-page">
+    <TopBar title="Ventas" subtitle={locationName || undefined}>
+      <button className="icon-btn" onClick={() => void load()} disabled={loading} aria-label="Actualizar ventas"><RefreshCw size={19} className={loading ? 'spin' : ''} /></button>
+    </TopBar>
+    <OfflineBanner />
+    <main className="page-scroll sales">
+      <div className="chip-row" role="group" aria-label="Periodo">
+        {([['today', 'Hoy'], ['yesterday', 'Ayer'], ['week', '7 días'], ['month', 'Este mes'], ['custom', 'Elegir fechas']] as const).map(([key, label]) =>
+          <button key={key} className={`chip ${rangeKey === key ? 'active' : ''}`} aria-pressed={rangeKey === key} onClick={() => setRangeKey(key)}>{label}</button>)}
+      </div>
+      {rangeKey === 'custom' && <div className="date-row">
+        <label>Desde<input type="date" value={customFrom} max={day} onChange={event => event.target.value && setCustomFrom(event.target.value)} /></label>
+        <label>Hasta<input type="date" value={customTo} max={day} onChange={event => event.target.value && setCustomTo(event.target.value)} /></label>
+      </div>}
+
+      {error && <div className="notice error" role="alert"><span>{error}</span><button className="ui-btn" onClick={() => void load()}>Reintentar</button></div>}
+      {!report && loading && <div className="loading"><div className="spinner" /></div>}
+
+      {report && <div className={loading ? 'is-refreshing' : ''}>
+        <section className="receipt" aria-label="Resumen de ventas">
+          <p className="receipt-date">{rangeTitle}</p>
+          <p className="receipt-total">{money(report.gross_cents)}</p>
+          <p className="receipt-sub">{report.tickets ? `${plural(report.tickets, 'cuenta cobrada', 'cuentas cobradas')} · promedio ${money(report.gross_cents / report.tickets)}` : 'Todavía no hay cuentas cobradas'}</p>
+          <dl>
+            <div><dt>Efectivo</dt><dd>{money(report.cash_cents)}</dd></div>
+            <div><dt>Transferencia</dt><dd>{money(report.transfer_cents)}</dd></div>
+            {otherIncome > 0 && <div><dt>Otros ingresos anotados en caja</dt><dd>{money(otherIncome)}</dd></div>}
+            {report.refund_cents > 0 && <div><dt>{plural(report.refund_count, 'devolución', 'devoluciones')}</dt><dd>−{money(report.refund_cents)}</dd></div>}
+            {report.expense_cents > 0 && <div><dt>Gastos de caja</dt><dd>−{money(report.expense_cents)}</dd></div>}
+          </dl>
+        </section>
+
+        {to === day && <section className="now-grid" aria-label="En este momento">
+          <article><span>Caja</span>{report.open_session
+            ? <><b>{money(report.open_session.expected_cash_cents)}</b><small>efectivo que debe haber · abierta {time(report.open_session.opened_at)} por {report.open_session.opened_by}</small></>
+            : <><b>Cerrada</b><small>no hay turno abierto</small></>}</article>
+          <article><span>Por cobrar</span><b>{money(report.pending.total_cents)}</b><small>{plural(report.pending.count, 'cuenta pendiente', 'cuentas pendientes')}</small></article>
+        </section>}
+
+        {bars.length > 1 && <BarChart bars={bars} title={singleDay ? 'Ventas por hora' : 'Ventas por día'} />}
+
+        <div className="segmented" role="tablist">
+          {([['tickets', 'Cuentas'], ['products', 'Productos'], ['waiters', 'Meseros'], ['cancelled', 'Anulados']] as const).map(([key, label]) =>
+            <button key={key} role="tab" aria-selected={view === key} className={view === key ? 'active' : ''} onClick={() => setView(key)}>{label}</button>)}
+        </div>
+
+        {view === 'cancelled' && <section>
+          {(report.cancelled || []).some(row => row.delivered) && <p className="notice">{money((report.cancelled || []).filter(row => row.delivered).reduce((sum, row) => sum + Number(row.total_cents), 0))} son de pedidos que ya habían salido de cocina. Si el cliente pagó, ese dinero sobra en la caja.</p>}
+          {!report.cancelled?.length ? <div className="empty">No se anuló ningún pedido en este periodo.</div> : <ol className="rank-list">{report.cancelled.map(row => <li key={row.at + row.customer_name}>
+            <div><b>{row.customer_name}</b><span>{money(row.total_cents)}</span></div>
+            <small>{singleDay ? '' : `${dayLabel(new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(row.at)), { day: 'numeric', month: 'short' })}, `}{time(row.at)}{row.by ? ` · ${row.by}` : ''}{row.delivered ? ' · ya estaba servido' : ''}{row.reason ? ` · ${row.reason}` : ''}</small></li>)}</ol>}
+        </section>}
+
+        {view === 'tickets' && <section>
+          <label className="search-field"><Search size={18} /><input type="search" value={searchText} onChange={event => setSearchText(event.target.value)} placeholder="Cliente, mesa, mesero o código" aria-label="Buscar cuentas" /></label>
+          <div className="chip-row tight" role="group" aria-label="Forma de pago">
+            {([['ALL', 'Todas'], ['CASH', 'Efectivo'], ['TRANSFER', 'Transferencia']] as const).map(([key, label]) => <button key={key} className={`chip ${method === key ? 'active' : ''}`} aria-pressed={method === key} onClick={() => setMethod(key)}>{label}</button>)}
+          </div>
+          {page && (search || method !== 'ALL') && <p className="list-note">{plural(page.total, 'cuenta', 'cuentas')} · {money(page.total_cents)}</p>}
+          {page?.rows.length === 0 && <div className="empty">{search || method !== 'ALL' ? 'Ninguna cuenta coincide. Prueba con otra búsqueda.' : 'No hay cuentas cobradas en este periodo.'}</div>}
+          <ul className="ticket-list">{page?.rows.map(row => {
+            const open = openTicket === row.id;
+            return <li key={row.id} className={open ? 'open' : ''}>
+              <button aria-expanded={open} onClick={() => setOpenTicket(open ? null : row.id)}>
+                <span className="ticket-main"><b>{row.customer_name}</b><small>{singleDay ? '' : `${dayLabel(new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(row.paid_at)), { day: 'numeric', month: 'short' })}, `}{time(row.paid_at)} · {methodName(row.payment_method)}{row.refund_reason !== null ? ' · Devuelta' : ''}</small></span>
+                <span className={`ticket-total ${row.refund_reason !== null ? 'refunded' : ''}`}>{money(row.total_cents)}</span>
+                <ChevronDown size={18} className="chevron" />
+              </button>
+              {open && <div className="ticket-detail">
+                <ul>{row.items.map((item, index) => <li key={index}><span><b>{item.quantity}</b> {item.name}{item.notes ? <small>{item.notes}</small> : null}</span><span>{money(item.total_cents)}</span></li>)}</ul>
+                <p>{row.code}{row.waiter_name && ` · atendió ${row.waiter_name}`}{row.cashier && ` · cobró ${row.cashier}`}</p>
+                {row.refund_reason !== null && <p className="refund-note">Devolución: {row.refund_reason || 'sin motivo registrado'}</p>}
+              </div>}
+            </li>;
+          })}</ul>
+          {page && page.rows.length < page.total && <button className="ui-btn wide" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? 'Cargando…' : `Ver más (faltan ${page.total - page.rows.length})`}</button>}
+        </section>}
+
+        {view === 'products' && <RankList empty="Aún no hay productos vendidos en este periodo." rows={report.products.map(p => ({ name: p.name, detail: plural(p.quantity, 'vendido', 'vendidos'), total: p.total_cents }))} />}
+        {view === 'waiters' && <RankList empty="Aún no hay pedidos cobrados en este periodo." rows={report.waiters.map(w => ({ name: w.name, detail: plural(w.orders, 'pedido', 'pedidos'), total: w.total_cents }))} />}
+        {updatedAt && <p className="updated">Actualizado a las {updatedAt.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })}{to === day ? ' · se actualiza cada 30 segundos' : ''}</p>}
+      </div>}
+    </main>
+    <AdminNav />
+  </div>;
+}
+
+function RankList({ rows, empty }: { rows: { name: string; detail: string; total: number }[]; empty: string }) {
+  if (!rows.length) return <div className="empty">{empty}</div>;
+  const max = Math.max(...rows.map(row => row.total), 1);
+  return <ol className="rank-list">{rows.map(row => <li key={row.name}>
+    <div><b>{row.name}</b><span>{money(row.total)}</span></div>
+    <i aria-hidden="true"><u style={{ width: `${Math.max(1, row.total / max * 100)}%` }} /></i>
+    <small>{row.detail}</small>
+  </li>)}</ol>;
+}
+
+function BarChart({ bars, title }: { bars: { key: string; short: string; label: string; total: number; tickets: number }[]; title: string }) {
+  const max = Math.max(...bars.map(bar => bar.total), 1);
+  const best = bars.reduce((top, bar) => bar.total > top.total ? bar : top, bars[0]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const active = bars.find(bar => bar.key === selected) || best;
+  const step = Math.ceil(bars.length / 10);
+  return <section className="chart-card">
+    <header><h2>{title}</h2><p aria-live="polite"><b>{money(active.total)}</b> {active.label}{active === best && !selected ? ' (lo más alto)' : ` · ${plural(active.tickets, 'cuenta', 'cuentas')}`}</p></header>
+    <div className="bars">{bars.map((bar, index) => <button key={bar.key} className={active.key === bar.key ? 'active' : ''} aria-label={`${bar.label}: ${money(bar.total)}, ${plural(bar.tickets, 'cuenta', 'cuentas')}`}
+      onClick={() => setSelected(bar.key)} onMouseEnter={() => setSelected(bar.key)} onMouseLeave={() => setSelected(null)} onFocus={() => setSelected(bar.key)} onBlur={() => setSelected(null)}>
+      <span><i style={{ height: bar.total ? `${Math.max(2, bar.total / max * 100)}%` : '0' }} /></span><small>{index % step === 0 ? bar.short : ''}</small></button>)}</div>
+  </section>;
+}

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { useSearchParams } from 'react-router-dom';
+import { MapPin } from 'lucide-react';
 
 function getDeviceId(): string {
   let id = localStorage.getItem('attendance_device_id');
@@ -64,7 +65,7 @@ export default function Attendance() {
       });
       if (error) throw error;
       const loginRow = Array.isArray(data) ? data[0] : data;
-      if (!loginRow?.session_token || !loginRow?.user_id) throw new Error('No se pudo crear la sesión cloud.');
+      if (!loginRow?.session_token || !loginRow?.user_id) throw new Error('Usuario o clave incorrectos.');
 
       setSessionToken(loginRow.session_token);
       setProfile({ id: loginRow.user_id, username: loginRow.username, role: loginRow.user_role });
@@ -105,9 +106,9 @@ export default function Attendance() {
         p_device_id: getDeviceId(),
         p_client_event_id: clientEventId,
         p_code: code,
-        p_latitude: geoToUse?.lat || null,
-        p_longitude: geoToUse?.lng || null,
-        p_accuracy: geoToUse?.accuracy || null,
+        p_latitude: geoToUse?.lat ?? null,
+        p_longitude: geoToUse?.lng ?? null,
+        p_accuracy: geoToUse?.accuracy ?? null,
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
@@ -133,8 +134,8 @@ export default function Attendance() {
               <div><small>Trabajador</small><br /><strong>{workerName}</strong></div>
               <span>{nextType === 'ENTRY' ? 'Próximo: entrada' : 'Próximo: salida'}</span>
             </div>
-            <div className="geo-status" style={{ fontSize: 12, color: geoStatus === 'ok' ? '#10b981' : '#ef4444', marginBottom: 12, textAlign: 'center' }}>
-              {geoStatus === 'ok' ? '📍 Ubicación detectada' : geoStatus === 'fail' ? '⚠️ No se pudo obtener ubicación' : '📍 Obteniendo ubicación...'}
+            <div className="geo-status" style={{ fontSize: 12, color: geoStatus === 'ok' ? '#34d399' : geoStatus === 'fail' ? '#fb7185' : '#b5b2a9', marginBottom: 12, textAlign: 'center' }}>
+              <MapPin size={15} style={{ verticalAlign: '-3px', marginRight: 5 }} />{geoStatus === 'ok' ? 'Ubicación detectada' : geoStatus === 'fail' ? 'Activa la ubicación del celular para marcar' : 'Buscando tu ubicación…'}
               {geoData && <div style={{ fontSize: 11, color: '#888' }}>Precisión: {Math.round(geoData.accuracy)}m</div>}
             </div>
             {urlCode && (
@@ -146,7 +147,7 @@ export default function Attendance() {
               {markLoading ? 'Guardando...' : nextType === 'ENTRY' ? 'Registrar entrada' : 'Registrar salida'}
             </button>
             <button className="secondary" onClick={() => { setProfile(null); setMarkStatus(''); }}>Cerrar sesión</button>
-            <div className={`status ${markStatus.includes('registrada') ? 'ok' : markStatus.includes('Error') || markStatus.includes('invalido') ? 'error' : ''}`}>{markStatus}</div>
+            <div className={`status ${markStatus.includes(' registrada a las ') ? 'ok' : markLoading || !markStatus ? '' : 'error'}`}>{markStatus}</div>
           </div>
         </main>
       </div>
@@ -166,7 +167,7 @@ export default function Attendance() {
           <label>Código de acceso<input type="text" placeholder="Código de acceso" value={code} onChange={(e) => setCode(e.target.value)} maxLength={64} style={{ fontFamily: 'monospace', letterSpacing: 2 }} /></label>
           )}
           <button onClick={handleLogin} disabled={loginLoading}>{loginLoading ? 'Verificando...' : 'Ingresar'}</button>
-          <div className={`status ${loginStatus.includes('incorrecta') || loginStatus.includes('Error') ? 'error' : ''}`}>{loginStatus}</div>
+          <div className={`status ${loginLoading || !loginStatus ? '' : 'error'}`}>{loginStatus}</div>
         </section>
       </main>
     </div>

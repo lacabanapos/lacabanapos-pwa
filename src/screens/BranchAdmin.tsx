@@ -1,3 +1,4 @@
+import { weakPassword } from '../lib/weakPassword';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Clock3, Copy, KeyRound, Plus, RefreshCw, Store, Users, X } from 'lucide-react';
 import { useAuth, getOperatorToken } from '../lib/auth';
@@ -14,8 +15,8 @@ export default function BranchAdmin() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [requests, setRequests] = useState<TerminalRequest[]>([]);
   const [name, setName] = useState('');
-  const [adminPin, setAdminPin] = useState('123456');
-  const [cashierPin, setCashierPin] = useState('1234');
+  const [adminPin, setAdminPin] = useState('');
+  const [cashierPin, setCashierPin] = useState('');
   const [expandedBranch, setExpandedBranch] = useState<string | null>(null);
   const [branchUsers, setBranchUsers] = useState<Record<string, BranchUser[]>>({});
   const [resetUser, setResetUser] = useState<string | null>(null);
@@ -54,6 +55,8 @@ export default function BranchAdmin() {
     if (name.trim().length < 2) return;
     setBusy('create'); setError(''); setNotice('');
     try {
+      const weak = weakPassword(adminPin, 'ADMIN') || weakPassword(cashierPin, 'CAJA');
+      if (weak) throw new Error(weak);
       const { data, error: createError } = await supabase.rpc('pos_owner_create_location_global', {
         p_token: getOperatorToken(), p_name: name.trim(),
         p_admin_password: adminPin, p_cashier_password: cashierPin,
@@ -90,7 +93,7 @@ export default function BranchAdmin() {
     setBusy(`open:${branch.location_id}`); setError(''); setNotice('');
     try {
       await enterBranch(branch.location_id);
-      navigate('/cocina');
+      navigate('/ventas');
     } catch (e: any) { setError(e?.message || 'No se pudo abrir la sucursal.'); }
     finally { setBusy(null); }
   }
@@ -144,6 +147,8 @@ export default function BranchAdmin() {
   async function prepareBranchUsers(branch: Branch) {
     setBusy(`prepare:${branch.location_id}`); setError(''); setNotice('');
     try {
+      const weak = weakPassword(adminPin, 'ADMIN') || weakPassword(cashierPin, 'CAJA');
+      if (weak) throw new Error(weak);
       const { data, error: rpcError } = await supabase.rpc('pos_owner_bootstrap_location_users_global', {
         p_token: getOperatorToken(), p_target_location_id: branch.location_id,
         p_admin_password: adminPin, p_cashier_password: cashierPin,
@@ -160,6 +165,8 @@ export default function BranchAdmin() {
     if (resetPin.length < 4) return;
     setBusy(`reset:${account.user_id}`); setError(''); setNotice('');
     try {
+      const weak = weakPassword(resetPin, account.user_role);
+      if (weak) throw new Error(weak);
       const { error: rpcError } = await supabase.rpc('pos_owner_save_location_user_global', {
         p_token: getOperatorToken(), p_target_location_id: branch.location_id,
         p_user_id: account.user_id, p_username: account.username, p_display_name: account.display_name,
@@ -174,16 +181,20 @@ export default function BranchAdmin() {
 
   return <main className="branch-admin">
     <header className="branch-admin-head">
-      <div className="branch-admin-title"><div className="branch-kicker">{locationName || 'LA CABAÑA'} · ADMINISTRACIÓN</div><h1>Sucursales y equipos</h1><p>Crea ubicaciones, autoriza los POS y administra los accesos desde un solo lugar.</p><div className="branch-head-meta"><span><Store size={15}/>{branches.length} {branches.length === 1 ? 'sucursal' : 'sucursales'}</span><span><Clock3 size={15}/>{requests.length} solicitudes pendientes</span></div></div>
+      <div className="branch-admin-title"><div className="branch-kicker">{locationName || 'La Cabaña'}</div><h1>Mis locales</h1><p>Entra a un local para ver sus ventas, cocina e inventario.</p><div className="branch-head-meta"><span><Store size={15}/>{branches.length} {branches.length === 1 ? 'sucursal' : 'sucursales'}</span><span><Clock3 size={15}/>{requests.length} solicitudes pendientes</span></div></div>
       <button className="branch-logout" onClick={() => { logout(); window.location.assign('/login'); }}>Salir</button>
     </header>
 
     {error && <div className="branch-alert error" role="alert">{error}</div>}
     {notice && <div className="branch-alert success" role="status">{notice}</div>}
 
-    <section className="branch-create">
-      <div className="branch-section-title"><span className="branch-icon"><Plus size={19}/></span><div><h2>Crear sucursal</h2><p>Solo administración cloud puede crear sucursales. El POS no tiene esa opción.</p></div></div>
-      <div className="branch-create-row branch-create-fields"><input value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="Nombre, por ejemplo: Local Centro" onKeyDown={e => e.key === 'Enter' && void createBranch()} /><label>PIN inicial admin<input value={adminPin} onChange={e => setAdminPin(e.target.value)} type="password" inputMode="numeric" minLength={4} maxLength={32} /></label><label>PIN inicial caja<input value={cashierPin} onChange={e => setCashierPin(e.target.value)} type="password" inputMode="numeric" minLength={4} maxLength={32} /></label><button onClick={() => void createBranch()} disabled={busy === 'create' || name.trim().length < 2 || adminPin.length < 4 || cashierPin.length < 4}>{busy === 'create' ? 'Creando…' : 'Crear sucursal'}</button></div>
+    <section className="branch-section">
+      <div className="branch-section-title"><span className="branch-icon"><Store size={19}/></span><div><h2>Locales</h2><p>Ventas, inventario, usuarios y código para conectar una caja.</p></div></div>
+      {loading ? <div className="branch-empty">Cargando sucursales…</div> : branches.length === 0 ? <div className="branch-empty branch-no-branches"><span className="branch-icon"><Store size={21}/></span><div><b>Aún no hay sucursales</b><p>Crea aquí la primera. No necesitas una sucursal inicial para administrar el negocio.</p></div></div> : <div className="branch-list">{branches.map(branch => <article className="branch-row branch-row-expanded" key={branch.location_id}><div><b>{branch.location_name}</b><span>{branch.active ? 'Activa' : 'Inactiva'}</span></div><div className="branch-row-actions"><button className="branch-inspect" disabled={!!busy || !branch.active} onClick={() => void openBranch(branch)}>{busy === `open:${branch.location_id}` ? 'Abriendo…' : 'Ver ventas'}</button><button className="branch-inspect" disabled={!!busy || !branch.active} onClick={() => void openBranchInventory(branch)}>{busy === `inventory:${branch.location_id}` ? 'Abriendo…' : 'Inventario'}</button><button disabled={!!busy || !branch.active} onClick={() => void makeCode(branch)}>{busy === `code:${branch.location_id}` ? 'Generando…' : 'Código para POS'}</button><button className="branch-access-toggle" disabled={!!busy || !branch.active} onClick={() => expandedBranch === branch.location_id ? setExpandedBranch(null) : void loadBranchUsers(branch)}><Users size={16}/> Accesos</button></div>
+        {expandedBranch === branch.location_id && <div className="branch-users-panel"><div className="branch-users-head"><div><b>Usuarios de {branch.location_name}</b><span>Las claves existentes no se muestran. Solo dueño o administrador puede restablecerlas.</span></div><button onClick={() => void prepareBranchUsers(branch)} disabled={!!busy || adminPin.length < 4 || cashierPin.length < 4} title="Escribe primero las claves iniciales en “Crear sucursal”"><KeyRound size={15}/>{busy === `prepare:${branch.location_id}` ? 'Preparando…' : 'Crear admin/caja si faltan'}</button></div>
+          {(branchUsers[branch.location_id] || []).length === 0 ? <p className="branch-users-empty">No hay usuarios configurados todavía.</p> : <div className="branch-users-list">{branchUsers[branch.location_id].map(account => <div className="branch-user-row" key={account.user_id}><div><b>{account.username}</b><span>{account.display_name} · {account.user_role} · {account.active ? 'Activo' : 'Inactivo'}</span></div>{resetUser === account.user_id ? <div className="branch-reset-form"><input value={resetPin} type="password" inputMode="numeric" minLength={4} placeholder="Nueva clave (4+ caracteres)" onChange={e => setResetPin(e.target.value)} /><button disabled={!!busy || resetPin.length < 4} onClick={() => void resetBranchUser(branch, account)}>{busy === `reset:${account.user_id}` ? 'Guardando…' : 'Guardar'}</button><button className="branch-cancel-reset" onClick={() => { setResetUser(null); setResetPin(''); }}>Cancelar</button></div> : <button className="branch-reset-button" disabled={!!busy || !account.active} onClick={() => { setResetUser(account.user_id); setResetPin(''); }}>Restablecer clave</button>}</div>)}</div>}
+        </div>}
+      </article>)}</div>}
     </section>
 
     <section className="branch-section">
@@ -191,13 +202,9 @@ export default function BranchAdmin() {
       {loading ? <div className="branch-empty">Cargando…</div> : requests.length === 0 ? <div className="branch-empty">No hay solicitudes pendientes.</div> : <div className="branch-request-list">{requests.map(request => <article className="branch-request" key={request.request_id}><div><b>{request.device_name}</b><span>Solicita acceso a <strong>{request.location_name}</strong> · {new Date(request.requested_at).toLocaleString()}</span></div><div className="branch-request-actions"><button className="approve" disabled={busy === request.request_id} onClick={() => void decide(request, true)}><Check size={17}/> Aprobar</button><button className="reject" disabled={busy === request.request_id} onClick={() => void decide(request, false)}><X size={17}/> Rechazar</button></div></article>)}</div>}
     </section>
 
-    <section className="branch-section">
-      <div className="branch-section-title"><span className="branch-icon"><Store size={19}/></span><div><h2>Sucursales existentes</h2><p>Administra los accesos, revisa la sucursal o genera un código para autorizar un POS.</p></div></div>
-      {loading ? <div className="branch-empty">Cargando sucursales…</div> : branches.length === 0 ? <div className="branch-empty branch-no-branches"><span className="branch-icon"><Store size={21}/></span><div><b>Aún no hay sucursales</b><p>Crea aquí la primera. No necesitas una sucursal inicial para administrar el negocio.</p></div></div> : <div className="branch-list">{branches.map(branch => <article className="branch-row branch-row-expanded" key={branch.location_id}><div><b>{branch.location_name}</b><span>{branch.active ? 'Activa' : 'Inactiva'}</span></div><div className="branch-row-actions"><button className="branch-inspect" disabled={!!busy || !branch.active} onClick={() => void openBranch(branch)}>{busy === `open:${branch.location_id}` ? 'Abriendo…' : 'Entrar y revisar'}</button><button className="branch-inspect" disabled={!!busy || !branch.active} onClick={() => void openBranchInventory(branch)}>{busy === `inventory:${branch.location_id}` ? 'Abriendo…' : 'Inventario'}</button><button disabled={!!busy || !branch.active} onClick={() => void makeCode(branch)}>{busy === `code:${branch.location_id}` ? 'Generando…' : 'Código para POS'}</button><button className="branch-access-toggle" disabled={!!busy || !branch.active} onClick={() => expandedBranch === branch.location_id ? setExpandedBranch(null) : void loadBranchUsers(branch)}><Users size={16}/> Accesos</button></div>
-        {expandedBranch === branch.location_id && <div className="branch-users-panel"><div className="branch-users-head"><div><b>Usuarios de {branch.location_name}</b><span>Las claves existentes no se muestran. Solo dueño o administrador puede restablecerlas.</span></div><button onClick={() => void prepareBranchUsers(branch)} disabled={!!busy}><KeyRound size={15}/>{busy === `prepare:${branch.location_id}` ? 'Preparando…' : 'Crear admin/caja si faltan'}</button></div>
-          {(branchUsers[branch.location_id] || []).length === 0 ? <p className="branch-users-empty">No hay usuarios configurados todavía.</p> : <div className="branch-users-list">{branchUsers[branch.location_id].map(account => <div className="branch-user-row" key={account.user_id}><div><b>{account.username}</b><span>{account.display_name} · {account.user_role} · {account.active ? 'Activo' : 'Inactivo'}</span></div>{resetUser === account.user_id ? <div className="branch-reset-form"><input value={resetPin} type="password" inputMode="numeric" minLength={4} placeholder="Nueva clave (4+ caracteres)" onChange={e => setResetPin(e.target.value)} /><button disabled={!!busy || resetPin.length < 4} onClick={() => void resetBranchUser(branch, account)}>{busy === `reset:${account.user_id}` ? 'Guardando…' : 'Guardar'}</button><button className="branch-cancel-reset" onClick={() => { setResetUser(null); setResetPin(''); }}>Cancelar</button></div> : <button className="branch-reset-button" disabled={!!busy || !account.active} onClick={() => { setResetUser(account.user_id); setResetPin(''); }}>Restablecer clave</button>}</div>)}</div>}
-        </div>}
-      </article>)}</div>}
+    <section className="branch-create">
+      <div className="branch-section-title"><span className="branch-icon"><Plus size={19}/></span><div><h2>Crear sucursal</h2><p>Incluye un usuario administrador y uno de caja.</p></div></div>
+      <div className="branch-create-row branch-create-fields"><input value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="Nombre, por ejemplo: Local Centro" onKeyDown={e => e.key === 'Enter' && void createBranch()} /><label>PIN inicial admin<input value={adminPin} onChange={e => setAdminPin(e.target.value)} type="password" inputMode="numeric" minLength={4} maxLength={32} /></label><label>PIN inicial caja<input value={cashierPin} onChange={e => setCashierPin(e.target.value)} type="password" inputMode="numeric" minLength={4} maxLength={32} /></label><button onClick={() => void createBranch()} disabled={busy === 'create' || name.trim().length < 2 || adminPin.length < 4 || cashierPin.length < 4}>{busy === 'create' ? 'Creando…' : 'Crear sucursal'}</button></div>
     </section>
 
     {pairing && <section className="branch-pairing-code"><div><b>Código de vinculación · {branches.find(b => b.location_id === pairing.locationId)?.location_name || 'sucursal'}</b><span>Uso único · vence {new Date(pairing.expiresAt).toLocaleString()}</span></div><code>{pairing.code}</code><button onClick={() => void copyCode()}><Copy size={17}/> Copiar código</button></section>}
