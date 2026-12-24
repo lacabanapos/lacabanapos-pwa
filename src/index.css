@@ -492,3 +492,8 @@ input[aria-invalid="true"] { border-color: var(--red-text) !important; }
 .branch-hidden summary::after{content:'Ver';margin-left:auto;color:var(--gold)}
 .branch-hidden[open] summary::after{content:'Cerrar'}
 .branch-hidden p{margin:0 0 12px;color:var(--text2);font-size:13px}
+
+.ci-grill,.ci-grill-auto{display:inline-flex;align-items:center;gap:7px;margin-top:10px;font-size:14px;font-weight:700}
+.ci-grill{min-height:44px;padding:0 14px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface3);color:var(--text2);cursor:pointer}
+.ci-grill.on{border-color:var(--gold);background:var(--gold);color:var(--ink-on-gold)}
+.ci-grill-auto{color:var(--gold)}

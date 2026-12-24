@@ -6,9 +6,14 @@ import { OfflineBanner, TopBar } from '../components/Shell';
 import { getOperatorToken } from '../lib/auth';
 import { Product, Order, CartItem, Category } from '../types';
 import { useNavigate } from 'react-router-dom';
-import { BellRing, History, Minus, Plus, ReceiptText, Search, Trash2, UtensilsCrossed, X } from 'lucide-react';
+import { BellRing, Flame, History, Minus, Plus, ReceiptText, Search, Trash2, UtensilsCrossed, X } from 'lucide-react';
 
 const money = (cents: number) => `$${(Number(cents || 0) / 100).toFixed(2)}`;
+/** La nota viaja con el producto: la ven cocina y la comanda del asador. */
+const kitchenNote = (item: CartItem) => {
+  const note = item.notes.trim();
+  return (item.grill ? `Al asador${note ? `: ${note}` : ''}` : note).slice(0, 500);
+};
 const DRAFT_KEY = 'pwa_waiter_draft_v1';
 /** Lo que el mesero estaba armando sobrevive a una recarga o a volver a ingresar. */
 function readDraft(userId?: string) {
@@ -177,7 +182,7 @@ export default function Waiter() {
       // Keep each tap as its own line so the waiter can describe variants
       // independently (e.g. queso vs. chicharrón). Plain repeated taps still
       // increase quantity on the uncustomized line.
-      const plainLine = prev.find((item) => item.id === product.id && !item.notes.trim());
+      const plainLine = prev.find((item) => item.id === product.id && !item.notes.trim() && !item.grill);
       if (plainLine) {
         return prev.map((item) => item === plainLine ? { ...item, qty: item.qty + 1 } : item);
       }
@@ -200,6 +205,18 @@ export default function Waiter() {
     setCart((prev) => prev.map((c, i) => i === idx ? { ...c, notes: note } : c));
   }
 
+  function toggleGrill(idx: number) {
+    setCart((prev) => prev.map((c, i) => i === idx ? { ...c, grill: !c.grill } : c));
+    if (navigator.vibrate) navigator.vibrate(20);
+  }
+
+  /** Los asados le llegan solos al asador; el resto, solo si el mesero lo marca. */
+  function isGrillProduct(item: CartItem) {
+    if (/(^|[^a-záéíóúñ])asad[oa]s?($|[^a-záéíóúñ])/i.test(item.name)) return true;
+    const categoryId = products.find((p) => p.id === item.id)?.category_id;
+    return /asado|parrilla/i.test(categories.find((c) => c.id === categoryId)?.name || '');
+  }
+
   const cartTotal = cart.reduce((sum, c) => sum + c.price_cents * c.qty, 0);
   const cartCount = cart.reduce((sum, c) => sum + c.qty, 0);
 
@@ -218,7 +235,7 @@ export default function Waiter() {
           p_token: getOperatorToken(),
           p_order_id: editingOrderId,
           p_operation_id: additionOperationId,
-          p_items: cart.map((item) => ({ product_id: item.id, quantity: item.qty, notes: item.notes || '' })),
+          p_items: cart.map((item) => ({ product_id: item.id, quantity: item.qty, notes: kitchenNote(item) })),
         });
         setCart([]);
         setEditingOrderId(null);
@@ -236,7 +253,7 @@ export default function Waiter() {
         quantity: c.qty,
         unit_price_cents: c.price_cents,
         unit_price: c.price_cents / 100,
-        notes: c.notes || null,
+        notes: kitchenNote(c) || null,
       }));
 
       await callCloud('pos_create_order', {
@@ -478,7 +495,10 @@ export default function Waiter() {
                         <button className="qty-btn" onClick={() => updateQty(i, 1)} aria-label={`Uno más de ${item.name}`}><Plus size={18} /></button>
                       </div>
                     </div>
-                    <textarea className="ci-note-input" rows={1} maxLength={500} aria-label={`Detalle para cocina de ${item.name}`} placeholder="Detalle para cocina: sin cebolla, término medio…" value={item.notes} onChange={(e) => setItemNote(i, e.target.value)} />
+                    {isGrillProduct(item)
+                      ? <div className="ci-grill-auto"><Flame size={16} aria-hidden="true" /> Va al asador</div>
+                      : <button type="button" className={`ci-grill ${item.grill ? 'on' : ''}`} aria-pressed={Boolean(item.grill)} onClick={() => toggleGrill(i)}><Flame size={17} aria-hidden="true" /> {item.grill ? 'Va al asador' : 'Mandar al asador'}</button>}
+                    <textarea className="ci-note-input" rows={1} maxLength={480} aria-label={`Detalle para cocina de ${item.name}`} placeholder={item.grill ? 'Qué prepara el asador: carne asada, chuleta…' : 'Detalle para cocina: sin cebolla, término medio…'} value={item.notes} onChange={(e) => setItemNote(i, e.target.value)} />
                   </div>
                 ))
               )}

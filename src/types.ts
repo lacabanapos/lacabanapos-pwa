@@ -100,4 +100,6 @@ export interface CartItem {
   price_cents: number;
   qty: number;
   notes: string;
+  /** El mesero pidió que también le llegue al asador. */
+  grill?: boolean;
 }
