@@ -35,7 +35,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const methodName = (method: string) => method === 'CASH' ? 'Efectivo' : method === 'TRANSFER' ? 'Transferencia' : 'Otro';
 
 export default function Sales() {
-  const { locationId, locationName } = useAuth();
+  const { locationId, locationName, ownerInspection } = useAuth();
   const [rangeKey, setRangeKey] = useState<RangeKey>('today');
   const [customFrom, setCustomFrom] = useState(shift(today(), -6));
   const [customTo, setCustomTo] = useState(today());
@@ -109,11 +109,11 @@ export default function Sales() {
 
   const [removing, setRemoving] = useState<string | null>(null);
   const setRemoved = async (row: { id: string; customer_name: string }, removed: boolean) => {
-    if (removed && !await confirmAction({ title: `¿Eliminar el anulado de ${row.customer_name}?`, message: 'Sale de esta lista y queda guardado en “Eliminados”.', confirmText: 'Eliminar' })) return;
+    if (removed && !await confirmAction({ title: `¿Eliminar el anulado de ${row.customer_name}?`, message: ownerInspection ? 'Sale de la lista y queda en “Eliminados”.' : 'Ya no saldrá aquí. Solo el dueño podrá verlo o devolverlo.', confirmText: 'Eliminar' })) return;
     setRemoving(row.id);
     try {
       await callCloud('pos_set_cancelled_order_removed', { p_token: getOperatorToken(), p_order_id: row.id, p_removed: removed });
-      notify(removed ? 'Eliminado. Quedó en “Eliminados”.' : 'Volvió a la lista de anulados.');
+      notify(removed ? 'Eliminado.' : 'Volvió a la lista de anulados.');
       await load(true);
     } catch (cause: any) { notify(cause?.message || 'No se pudo cambiar.', 'error'); }
     finally { setRemoving(null); }
@@ -121,7 +121,9 @@ export default function Sales() {
 
   const singleDay = from === to;
   const cancelledRows = (report?.cancelled || []).filter(row => !row.removed_at);
-  const removedRows = (report?.cancelled || []).filter(row => row.removed_at);
+  // Lo eliminado desaparece para el personal; el dueño lo conserva como control.
+  const removedRows = ownerInspection ? (report?.cancelled || []).filter(row => row.removed_at) : [];
+  const deliveredCents = [...cancelledRows, ...removedRows].filter(row => row.delivered).reduce((sum, row) => sum + Number(row.total_cents), 0);
   const cancelledItem = (row: NonNullable<Report['cancelled']>[number]) => <li key={row.id} className="cancelled-row">
     <div className="cancelled-main">
       <div><b>{row.customer_name}</b><span>{money(row.total_cents)}</span></div>
@@ -199,8 +201,8 @@ export default function Sales() {
         </div>
 
         {view === 'cancelled' && <section>
-          {(report.cancelled || []).some(row => row.delivered) && <p className="notice">{money((report.cancelled || []).filter(row => row.delivered).reduce((sum, row) => sum + Number(row.total_cents), 0))} son de pedidos que ya habían salido de cocina. Si el cliente pagó, ese dinero sobra en la caja.</p>}
-          {!cancelledRows.length ? <div className="empty">{removedRows.length ? 'No quedan anulados en la lista.' : 'No se anuló ningún pedido en este periodo.'}</div> : <ol className="rank-list">{cancelledRows.map(cancelledItem)}</ol>}
+          {deliveredCents > 0 && <p className="notice">{money(deliveredCents)} son de pedidos que ya habían salido de cocina. Si el cliente pagó, ese dinero sobra en la caja.</p>}
+          {!cancelledRows.length ? <div className="empty">No hay anulados en la lista.</div> : <ol className="rank-list">{cancelledRows.map(cancelledItem)}</ol>}
           {removedRows.length > 0 && <details className="removed-list"><summary>Eliminados ({removedRows.length})</summary><ol className="rank-list">{removedRows.map(cancelledItem)}</ol></details>}
         </section>}
 
