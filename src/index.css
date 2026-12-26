@@ -563,4 +563,10 @@ input[aria-invalid="true"] { border-color: var(--red-text) !important; }
 .carta li span{font-size:17px;line-height:1.3}
 .carta li small{display:block;margin-top:3px;color:var(--text2);font-size:15px}
 .carta li b{flex:none;font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+.carta li.with-photo{display:grid;grid-template-columns:1fr 112px;grid-template-rows:auto 1fr;gap:6px 16px;align-items:start}
+.carta li.with-photo>div:first-child{align-self:end}
+.carta li.with-photo span{font-weight:600}
+.carta li.with-photo b{grid-column:1;color:var(--gold-bright)}
+.carta-photo{grid-column:2;grid-row:1/3;width:112px;height:112px;border-radius:14px;overflow:hidden;background:var(--surface2)}
+.carta-photo img{display:block;width:100%;height:100%;object-fit:cover}
 .carta footer{max-width:640px;margin:0 auto;padding:30px 18px calc(44px + var(--safe-bottom));color:var(--text2);text-align:center}
