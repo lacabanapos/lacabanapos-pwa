@@ -8,7 +8,11 @@ import BranchAdmin from './screens/BranchAdmin';
 import Inventory from './screens/Inventory';
 import Sales from './screens/Sales';
 import { FeedbackHost } from './components/Feedback';
-import { ReactNode } from 'react';
+import { lazy, ReactNode, Suspense } from 'react';
+
+const Carta = lazy(() => import('./screens/Carta'));
+const MenuQr = lazy(() => import('./screens/MenuQr'));
+const waiting = <div className="loading"><div className="spinner" /></div>;
 
 function ProtectedRoute({ children, roles }: { children: ReactNode; roles?: string[] }) {
   const { user, loading } = useAuth();
@@ -38,6 +42,8 @@ export default function App() {
           <Route path="/ventas" element={<ProtectedRoute roles={['ADMIN']}><Sales /></ProtectedRoute>} />
           <Route path="/cocina" element={<ProtectedRoute roles={['ADMIN', 'COCINA', 'ASADOR']}><Kitchen /></ProtectedRoute>} />
           <Route path="/mesero" element={<ProtectedRoute><Waiter /></ProtectedRoute>} />
+          <Route path="/menu/:slug" element={<Suspense fallback={waiting}><Carta /></Suspense>} />
+          <Route path="/menu-qr" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={waiting}><MenuQr /></Suspense></ProtectedRoute>} />
           <Route path="/asistencia" element={<Attendance />} />
           <Route path="/admin/sucursales" element={<ProtectedRoute roles={['OWNER']}><BranchAdmin /></ProtectedRoute>} />
           <Route path="/inventario" element={<ProtectedRoute roles={['ADMIN', 'OWNER']}><Inventory /></ProtectedRoute>} />

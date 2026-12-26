@@ -4,6 +4,8 @@ import { Check, Clock3, Copy, Eye, EyeOff, KeyRound, Plus, RefreshCw, Store, Use
 import { useAuth, getOperatorToken } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { confirmAction } from '../components/Feedback';
+import { NotificationBell, NotificationInvite } from '../components/Notifications';
+import { detachPush } from '../lib/push';
 import { useNavigate } from 'react-router-dom';
 
 type Branch = { location_id: string; location_name: string; active: boolean; created_at: string; hidden?: boolean };
@@ -206,8 +208,9 @@ export default function BranchAdmin() {
   return <main className="branch-admin">
     <header className="branch-admin-head">
       <div className="branch-admin-title"><div className="branch-kicker">{locationName || 'La Cabaña'}</div><h1>Mis locales</h1><p>Entra a un local para ver sus ventas, cocina e inventario.</p><div className="branch-head-meta"><span><Store size={15}/>{visible.length} {visible.length === 1 ? 'sucursal' : 'sucursales'}</span><span><Clock3 size={15}/>{requests.length} solicitudes pendientes</span></div></div>
-      <button className="branch-logout" onClick={() => { logout(); window.location.assign('/login'); }}>Salir</button>
+      <div className="branch-head-actions"><NotificationBell /><button className="branch-logout" onClick={async () => { await Promise.race([detachPush(), new Promise(done => setTimeout(done, 2500))]); logout(); window.location.assign('/login'); }}>Salir</button></div>
     </header>
+    <NotificationInvite />
 
     {error && <div className="branch-alert error" role="alert">{error}</div>}
     {notice && <div className="branch-alert success" role="status">{notice}</div>}

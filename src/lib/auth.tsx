@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { User, LocationUser } from '../types';
 import { supabase } from './supabase';
+import { syncPush } from './push';
 import { getOperatorToken, onSessionExpired, OWNER_SESSION_KEY, PWA_TOKEN_KEY, touchSession } from './cloud';
 
 export { getOperatorToken } from './cloud';
@@ -121,6 +122,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => { window.clearInterval(timer); stop(); };
   }, [user]);
+
+  useEffect(() => { if (user) void syncPush(); }, [user?.id, user?.role, locationId]);
 
   // The selector stays current while the phone is waiting at login. Staff
   // changes made on the desktop therefore do not require clearing browser
