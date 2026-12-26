@@ -6,7 +6,7 @@ import { callCloud, getOperatorToken } from '../lib/cloud';
 import { AdminNav, OfflineBanner, TopBar } from '../components/Shell';
 
 type Report = {
-  tickets: number; gross_cents: number; cash_cents: number; transfer_cents: number;
+  tickets: number; gross_cents: number; cash_cents: number; transfer_cents: number; transfer_banks?: { bank: string | null; count: number; total_cents: number }[];
   refund_cents: number; refund_count: number; expense_cents: number; meal_cents: number; extra_cents: number;
   cancelled_count: number; cancelled?: { id: string; removed_at: string | null; removed_by: string | null; at: string; customer_name: string; total_cents: number; delivered: boolean; reason: string | null; by: string | null }[]; pending: { count: number; total_cents: number };
   days: { date: string; tickets: number; total_cents: number }[];
@@ -16,7 +16,7 @@ type Report = {
   open_session: null | { opened_at: string; opened_by: string; shift: string; expected_cash_cents: number };
 };
 type TicketRow = {
-  id: string; code: string; payment_method: string; total_cents: number; paid_at: string; customer_name: string;
+  id: string; code: string; payment_method: string; transfer_bank?: string | null; total_cents: number; paid_at: string; customer_name: string;
   waiter_name: string; cashier: string; refund_reason: string | null;
   items: { name: string; quantity: number; total_cents: number; notes?: string }[];
 };
@@ -32,7 +32,8 @@ const dayLabel = (date: string, options: Intl.DateTimeFormatOptions) => new Date
 const time = (iso: string) => new Date(iso).toLocaleTimeString('es-EC', { timeZone: ZONE, hour: '2-digit', minute: '2-digit' });
 const hourLabel = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? 'a. m.' : 'p. m.'}`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const methodName = (method: string) => method === 'CASH' ? 'Efectivo' : method === 'TRANSFER' ? 'Transferencia' : 'Otro';
+const BANKS: Record<string, string> = { PICHINCHA: 'Pichincha', GUAYAQUIL: 'Guayaquil', PACIFICO: 'Pacífico', OTRO: 'Otro banco' };
+const methodName = (method: string, bank?: string | null) => method === 'CASH' ? 'Efectivo' : method === 'TRANSFER' ? `Transferencia${bank ? ` ${bank === 'OTRO' ? 'otro banco' : BANKS[bank] || bank}` : ''}` : 'Otro';
 
 export default function Sales() {
   const { locationId, locationName, ownerInspection } = useAuth();
@@ -180,6 +181,7 @@ export default function Sales() {
           <dl>
             <div><dt>Efectivo</dt><dd>{money(report.cash_cents)}</dd></div>
             <div><dt>Transferencia</dt><dd>{money(report.transfer_cents)}</dd></div>
+            {report.transfer_banks?.some(row => row.bank) && report.transfer_banks.map(row => <div key={row.bank || 'none'} className="receipt-bank"><dt>{row.bank ? BANKS[row.bank] || row.bank : 'Sin banco'}</dt><dd>{money(row.total_cents)}</dd></div>)}
             {otherIncome > 0 && <div><dt>Otros ingresos anotados en caja</dt><dd>{money(otherIncome)}</dd></div>}
             {report.refund_cents > 0 && <div><dt>{plural(report.refund_count, 'devolución', 'devoluciones')}</dt><dd>−{money(report.refund_cents)}</dd></div>}
             {report.expense_cents > 0 && <div><dt>Gastos de caja</dt><dd>−{money(report.expense_cents)}</dd></div>}
@@ -217,7 +219,7 @@ export default function Sales() {
             const open = openTicket === row.id;
             return <li key={row.id} className={open ? 'open' : ''}>
               <button aria-expanded={open} onClick={() => setOpenTicket(open ? null : row.id)}>
-                <span className="ticket-main"><b>{row.customer_name}</b><small>{singleDay ? '' : `${dayLabel(new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(row.paid_at)), { day: 'numeric', month: 'short' })}, `}{time(row.paid_at)} · {methodName(row.payment_method)}{row.refund_reason !== null ? ' · Devuelta' : ''}</small></span>
+                <span className="ticket-main"><b>{row.customer_name}</b><small>{singleDay ? '' : `${dayLabel(new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(row.paid_at)), { day: 'numeric', month: 'short' })}, `}{time(row.paid_at)} · {methodName(row.payment_method, row.transfer_bank)}{row.refund_reason !== null ? ' · Devuelta' : ''}</small></span>
                 <span className={`ticket-total ${row.refund_reason !== null ? 'refunded' : ''}`}>{money(row.total_cents)}</span>
                 <ChevronDown size={18} className="chevron" />
               </button>
