@@ -1,11 +1,11 @@
 {
-  "version": "1.5.26",
-  "notes": "Transferencias por banco: Pichincha, Guayaquil, Pacífico u otro",
-  "pub_date": "2026-12-26T18:48:29.033Z",
+  "version": "1.5.27",
+  "notes": "Pedidos impresos para cocina e historial por turno",
+  "pub_date": "2026-12-29T14:59:42.428Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS2hMZWdVQm1oRURmVEgxeERvRXdsWjJFOGlpbHRhSXVWNnlobjc3TFcya1BVVGxaWUJTRHNqNVJBSElrSHlleWp6V1RuKzh2VWZTS2FpQjhSUG5XcHhnQnFhTlVHZEE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzEwNzI5CWZpbGU6TGFDYWJhbmFQT1MtMS41LjI2LVNldHVwLmV4ZQo2a0hWMjBvWnJhUXhUUXFlVk56MFRiQ1RPSDY4OVphMUtrYmpFaGxxMlJMczJXQm5peWVpc2lCaW8rTDJHYXRpbnlKQjVpUk1lODU2UmV2cVdaUi9Ddz09Cg==",
-      "url": "https://lacabanapos-pwa.vercel.app/actualizaciones/LaCabanaPOS-1.5.26-Setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS2hMZWdVQm1oRUhRdExZUVJJTGFqMU9QMExGUU1QZXJGMjYrRWhyaWJ0VlI3UzBRbWl3SzIwM3lNV2xtNE1wSkJpbkVaNkUwNzdWNnF1Qnl3Z2tiTkFrOWRtQmNUTWdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTU2MzA3CWZpbGU6TGFDYWJhbmFQT1MtMS41LjI3LVNldHVwLmV4ZQp0aElhdi8wSnplVC81c2YxRnozbnhTdEV1VmFnMTFIVGh2b3VoTmNVTmtmNTVYRGdNNjFRc2J3eEpOc2E5d2YwU2MrOHlWM2VlU21iVTlYWWdIaXVEUT09Cg==",
+      "url": "https://lacabanapos-pwa.vercel.app/actualizaciones/LaCabanaPOS-1.5.27-Setup.exe"
     }
   }
 }
