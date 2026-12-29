@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { confirmAction, notify } from '../components/Feedback';
 import { useAuth } from '../lib/auth';
@@ -13,9 +13,12 @@ type Report = {
   hours: { hour: number; tickets: number; total_cents: number }[];
   products: { name: string; quantity: number; total_cents: number }[];
   waiters: { name: string; orders: number; total_cents: number }[];
+  turns?: Turn[];
   open_session: null | { opened_at: string; opened_by: string; shift: string; expected_cash_cents: number };
 };
+type Turn = { id: string; shift: string; opened_at: string; closed_at: string | null; opened_by: string; closed_by: string | null; tickets: number; total_cents: number };
 type TicketRow = {
+  cash_session_id?: string | null;
   id: string; code: string; payment_method: string; transfer_bank?: string | null; total_cents: number; paid_at: string; customer_name: string;
   waiter_name: string; cashier: string; refund_reason: string | null;
   items: { name: string; quantity: number; total_cents: number; notes?: string }[];
@@ -33,6 +36,8 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('es-EC', { timeZo
 const hourLabel = (hour: number) => `${hour % 12 || 12} ${hour < 12 ? 'a. m.' : 'p. m.'}`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const BANKS: Record<string, string> = { PICHINCHA: 'Pichincha', GUAYAQUIL: 'Guayaquil', PACIFICO: 'Pacífico', OTRO: 'Otro banco' };
+const turnName = (turn: Turn) => turn.shift === 'MANANA' ? 'Mañana' : turn.shift === 'TARDE' ? 'Tarde' : 'Turno';
+const turnHours = (turn: Turn) => `${time(turn.opened_at)} – ${turn.closed_at ? time(turn.closed_at) : 'ahora'}`;
 const methodName = (method: string, bank?: string | null) => method === 'CASH' ? 'Efectivo' : method === 'TRANSFER' ? `Transferencia${bank ? ` ${bank === 'OTRO' ? 'otro banco' : BANKS[bank] || bank}` : ''}` : 'Otro';
 
 export default function Sales() {
@@ -52,6 +57,9 @@ export default function Sales() {
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const requestRef = useRef(0);
+  const [turn, setTurn] = useState<Turn | null>(null);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const turnId = turn?.id || null;
 
   const day = today();
   const { from, to } = useMemo(() => {
@@ -68,14 +76,15 @@ export default function Sales() {
     if (!locationId) return;
     const request = ++requestRef.current;
     if (!quiet) setLoading(true);
-    const base = { p_token: getOperatorToken(), p_location_id: locationId, p_from: from, p_to: to };
+    const base = { p_token: getOperatorToken(), p_location_id: locationId, ...(turnId ? { p_session_id: turnId } : { p_from: from, p_to: to }) };
     try {
       const [nextReport, nextPage] = await Promise.all([
-        callCloud<Report>('pos_sales_report', base),
-        callCloud<TicketPage>('pos_sales_tickets', { ...base, p_search: search, p_method: method, p_offset: 0, p_limit: PAGE }),
+        callCloud<Report>(turnId ? 'pos_sales_report_turn' : 'pos_sales_report', base),
+        callCloud<TicketPage>(turnId ? 'pos_sales_tickets_turn' : 'pos_sales_tickets', { ...base, p_search: search, p_method: method, p_offset: 0, p_limit: PAGE }),
       ]);
       if (request !== requestRef.current) return;
       setReport(nextReport);
+      setTurns(current => turnId ? current.map(item => item.id === turnId ? { ...item, total_cents: nextReport.gross_cents, tickets: nextReport.tickets } : item) : nextReport.turns || []);
       // La actualización automática no debe cerrar lo que ya se cargó más abajo.
       setPage(current => quiet && current && current.rows.length > PAGE
         ? { ...nextPage, rows: [...nextPage.rows, ...current.rows.filter(row => !nextPage.rows.some(fresh => fresh.id === row.id))] }
@@ -84,7 +93,7 @@ export default function Sales() {
     } catch (cause: any) {
       if (request === requestRef.current) setError(cause?.message || 'No se pudieron cargar las ventas.');
     } finally { if (request === requestRef.current) setLoading(false); }
-  }, [locationId, from, to, search, method]);
+  }, [locationId, from, to, turnId, search, method]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -99,8 +108,8 @@ export default function Sales() {
     if (!page || !locationId) return;
     setLoadingMore(true);
     try {
-      const next = await callCloud<TicketPage>('pos_sales_tickets', {
-        p_token: getOperatorToken(), p_location_id: locationId, p_from: from, p_to: to,
+      const next = await callCloud<TicketPage>(turnId ? 'pos_sales_tickets_turn' : 'pos_sales_tickets', {
+        p_token: getOperatorToken(), p_location_id: locationId, ...(turnId ? { p_session_id: turnId } : { p_from: from, p_to: to }),
         p_search: search, p_method: method, p_offset: page.rows.length, p_limit: PAGE,
       });
       setPage({ ...next, rows: [...page.rows, ...next.rows.filter(row => !page.rows.some(old => old.id === row.id))] });
@@ -163,19 +172,23 @@ export default function Sales() {
     <main className="page-scroll sales">
       <div className="chip-row" role="group" aria-label="Periodo">
         {([['today', 'Hoy'], ['yesterday', 'Ayer'], ['week', '7 días'], ['month', 'Este mes'], ['custom', 'Elegir fechas']] as const).map(([key, label]) =>
-          <button key={key} className={`chip ${rangeKey === key ? 'active' : ''}`} aria-pressed={rangeKey === key} onClick={() => setRangeKey(key)}>{label}</button>)}
+          <button key={key} className={`chip ${rangeKey === key ? 'active' : ''}`} aria-pressed={rangeKey === key} onClick={() => { setTurn(null); setTurns([]); setRangeKey(key); }}>{label}</button>)}
       </div>
       {rangeKey === 'custom' && <div className="date-row">
-        <label>Desde<input type="date" value={customFrom} max={day} onChange={event => event.target.value && setCustomFrom(event.target.value)} /></label>
-        <label>Hasta<input type="date" value={customTo} max={day} onChange={event => event.target.value && setCustomTo(event.target.value)} /></label>
+        <label>Desde<input type="date" value={customFrom} max={day} onChange={event => { if (event.target.value) { setTurn(null); setTurns([]); setCustomFrom(event.target.value); } }} /></label>
+        <label>Hasta<input type="date" value={customTo} max={day} onChange={event => { if (event.target.value) { setTurn(null); setTurns([]); setCustomTo(event.target.value); } }} /></label>
       </div>}
 
+      {singleDay && turns.length > 0 && <div className="turn-picker" role="group" aria-label="Turno">
+        <button aria-pressed={!turn} onClick={() => setTurn(null)}><b>Todo el día</b><small>{plural(turns.length, 'turno', 'turnos')}</small></button>
+        {turns.map(item => <button key={item.id} aria-pressed={turnId === item.id} onClick={() => setTurn(item)}><b>{turnName(item)}</b><small>{turnHours(item)}</small><span>{money(item.total_cents)}</span></button>)}
+      </div>}
       {error && <div className="notice error" role="alert"><span>{error}</span><button className="ui-btn" onClick={() => void load()}>Reintentar</button></div>}
       {!report && loading && <div className="loading"><div className="spinner" /></div>}
 
       {report && <div className={loading ? 'is-refreshing' : ''}>
         <section className="receipt" aria-label="Resumen de ventas">
-          <p className="receipt-date">{rangeTitle}</p>
+          <p className="receipt-date">{rangeTitle}{turn ? ` · turno ${turnName(turn).toLowerCase()}, ${turnHours(turn)}` : ''}</p>
           <p className="receipt-total">{money(report.gross_cents)}</p>
           <p className="receipt-sub">{report.tickets ? `${plural(report.tickets, 'cuenta cobrada', 'cuentas cobradas')} · promedio ${money(report.gross_cents / report.tickets)}` : 'Todavía no hay cuentas cobradas'}</p>
           <dl>
@@ -188,7 +201,7 @@ export default function Sales() {
           </dl>
         </section>
 
-        {to === day && <section className="now-grid" aria-label="En este momento">
+        {to === day && !turn?.closed_at && <section className="now-grid" aria-label="En este momento">
           <article><span>Caja</span>{report.open_session
             ? <><b>{money(report.open_session.expected_cash_cents)}</b><small>efectivo que debe haber · abierta {time(report.open_session.opened_at)} por {report.open_session.opened_by}</small></>
             : <><b>Cerrada</b><small>no hay turno abierto</small></>}</article>
@@ -215,9 +228,11 @@ export default function Sales() {
           </div>
           {page && (search || method !== 'ALL') && <p className="list-note">{plural(page.total, 'cuenta', 'cuentas')} · {money(page.total_cents)}</p>}
           {page?.rows.length === 0 && <div className="empty">{search || method !== 'ALL' ? 'Ninguna cuenta coincide. Prueba con otra búsqueda.' : 'No hay cuentas cobradas en este periodo.'}</div>}
-          <ul className="ticket-list">{page?.rows.map(row => {
+          <ul className="ticket-list">{page?.rows.map((row, index) => {
             const open = openTicket === row.id;
-            return <li key={row.id} className={open ? 'open' : ''}>
+            const own = turns.find(item => item.id === row.cash_session_id);
+            const starts = !turn && own && turns.length > 1 && page.rows[index - 1]?.cash_session_id !== row.cash_session_id;
+            return <Fragment key={row.id}>{starts && <li className="turn-mark"><b>{turnName(own)}</b><span>{own.closed_at ? `Cierre de caja ${time(own.closed_at)}` : 'Caja abierta'}</span></li>}<li className={open ? 'open' : ''}>
               <button aria-expanded={open} onClick={() => setOpenTicket(open ? null : row.id)}>
                 <span className="ticket-main"><b>{row.customer_name}</b><small>{singleDay ? '' : `${dayLabel(new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(row.paid_at)), { day: 'numeric', month: 'short' })}, `}{time(row.paid_at)} · {methodName(row.payment_method, row.transfer_bank)}{row.refund_reason !== null ? ' · Devuelta' : ''}</small></span>
                 <span className={`ticket-total ${row.refund_reason !== null ? 'refunded' : ''}`}>{money(row.total_cents)}</span>
@@ -228,7 +243,7 @@ export default function Sales() {
                 <p>{row.code}{row.waiter_name && ` · atendió ${row.waiter_name}`}{row.cashier && ` · cobró ${row.cashier}`}</p>
                 {row.refund_reason !== null && <p className="refund-note">Devolución: {row.refund_reason || 'sin motivo registrado'}</p>}
               </div>}
-            </li>;
+            </li></Fragment>;
           })}</ul>
           {page && page.rows.length < page.total && <button className="ui-btn wide" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? 'Cargando…' : `Ver más (faltan ${page.total - page.rows.length})`}</button>}
         </section>}

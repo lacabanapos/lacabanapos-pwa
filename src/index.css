@@ -572,3 +572,14 @@ input[aria-invalid="true"] { border-color: var(--red-text) !important; }
 .carta footer{max-width:640px;margin:0 auto;padding:30px 18px calc(44px + var(--safe-bottom));color:var(--text2);text-align:center}
 .receipt .receipt-bank dt{padding-left:16px}
 .receipt .receipt-bank{opacity:.78;font-size:.93em}
+
+/* Ventas por turno */
+.turn-picker{display:flex;gap:8px;margin:0 -14px;padding:0 14px 14px;overflow-x:auto;scrollbar-width:none}
+.turn-picker::-webkit-scrollbar{display:none}
+.turn-picker button{flex:1 0 auto;min-width:104px;display:grid;gap:2px;align-content:start;padding:10px 13px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--text);text-align:left}
+.turn-picker small{color:var(--text2)}
+.turn-picker span{font-weight:650;font-variant-numeric:tabular-nums}
+.turn-picker button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink-on-gold)}
+.turn-picker button[aria-pressed=true] small{color:inherit;opacity:.8}
+.ticket-list .turn-mark{display:flex;justify-content:space-between;gap:12px;padding:16px 2px 8px;border:0;border-bottom:2px solid var(--gold);background:none}
+.turn-mark span{color:var(--text2)}
