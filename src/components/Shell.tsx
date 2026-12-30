@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChartNoAxesColumn, ChefHat, LogOut, PackageOpen, QrCode, Store, WifiOff } from 'lucide-react';
+import { ChartNoAxesColumn, ChefHat, Clock, LogOut, PackageOpen, QrCode, Store, WifiOff } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useOnline } from '../lib/cloud';
 import { confirmAction } from './Feedback';
@@ -8,7 +8,7 @@ import { NotificationBell, NotificationInvite } from './Notifications';
 import { detachPush } from '../lib/push';
 
 export function TopBar({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children?: ReactNode }) {
-  const { logout, ownerInspection } = useAuth();
+  const { logout, ownerInspection, user } = useAuth();
   const navigate = useNavigate();
   const leave = async () => {
     if (!await confirmAction({ title: '¿Cerrar sesión?', message: 'Tendrás que ingresar tu contraseña para volver.', confirmText: 'Cerrar sesión' })) return;
@@ -22,6 +22,7 @@ export function TopBar({ title, subtitle, children }: { title: string; subtitle?
     </div>
     <div className="topbar-actions">
       {children}
+      {['MESERO', 'COCINA', 'ASADOR'].includes(String(user?.role || '').toUpperCase()) && <button className="icon-btn" onClick={() => navigate('/asistencia')} aria-label="Marcar asistencia"><Clock size={19} /></button>}
       <NotificationBell />
       {!ownerInspection && <button className="icon-btn" onClick={() => void leave()} aria-label="Cerrar sesión"><LogOut size={19} /></button>}
     </div>

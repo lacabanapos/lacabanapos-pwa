@@ -83,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem('pwa_location_id');
         localStorage.removeItem('pwa_location_name');
       }
-    } else if (savedLoc && window.location.pathname !== '/asistencia') {
+    } else if (savedLoc) {
       // Sin sesión, pero el celular ya sabe en qué sucursal trabaja.
       setLocationId(savedLoc);
       setLocationName(savedLocName);

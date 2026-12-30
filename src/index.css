@@ -583,3 +583,15 @@ input[aria-invalid="true"] { border-color: var(--red-text) !important; }
 .turn-picker button[aria-pressed=true] small{color:inherit;opacity:.8}
 .ticket-list .turn-mark{display:flex;justify-content:space-between;gap:12px;padding:16px 2px 8px;border:0;border-bottom:2px solid var(--gold);background:none}
 .turn-mark span{color:var(--text2)}
+
+/* Asistencia desde el celular */
+.attendance-app select{width:100%;min-height:52px;padding:0 12px;border:1px solid var(--border-strong);border-radius:13px;background:var(--bg);color:var(--text);font-size:17px}
+.attendance-app .link{min-height:44px;padding:0 4px;background:none;color:var(--gold-bright);font-size:15px}
+.attendance-app .attendance-place{display:flex;gap:8px;line-height:1.4}
+.attendance-app .attendance-place svg{flex:none;margin-top:2px}
+.attendance-app .card .ui-btn{text-decoration:none;justify-content:center}
+.attendance-done{justify-items:center;text-align:center;padding:30px 18px!important}
+.attendance-done svg{color:var(--accent-ready)}
+.attendance-done b{font-size:20px}
+.attendance-done strong{font-size:44px;line-height:1;font-variant-numeric:tabular-nums}
+.attendance-back{display:block;margin-top:20px;padding:12px;color:var(--text2);text-align:center}

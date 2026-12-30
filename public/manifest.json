@@ -7,6 +7,9 @@
   "background_color": "#0c0c0e",
   "theme_color": "#161618",
   "lang": "es-EC",
+  "shortcuts": [
+    { "name": "Marcar asistencia", "url": "/asistencia", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ],
   "icons": [
     {
       "src": "/icon-192.png",

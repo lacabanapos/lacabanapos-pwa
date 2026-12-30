@@ -3,7 +3,7 @@ import { useAuth } from '../lib/auth';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { Location } from '../types';
-import { ChevronRight, KeyRound, Store } from 'lucide-react';
+import { ChevronRight, Clock, KeyRound, Store } from 'lucide-react';
 
 export default function Login() {
   const { user, locationId, locationName, locationUsers, login, loginSuperadmin, setLocation, sessionNotice } = useAuth();
@@ -145,6 +145,7 @@ export default function Login() {
               <span className="avatar-circle" aria-hidden="true">{u.display_name?.charAt(0).toUpperCase() || '?'}</span><span>{u.display_name}</span>
             </button>)}
           </div>}
+          <button className="choice-owner" onClick={() => navigate('/asistencia')}><Clock size={18} /> Solo marcar mi asistencia</button>
           <button className="ui-btn ghost wide" onClick={() => { setStep('location'); setSelectedUserId(null); setPassword(''); }}>Cambiar de local</button>
         </> : <form className="login-form" onSubmit={handleLogin}>
           <span className="avatar-circle large" aria-hidden="true">{selectedUser.display_name?.charAt(0).toUpperCase()}</span>
